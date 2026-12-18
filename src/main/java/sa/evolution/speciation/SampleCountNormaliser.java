@@ -56,6 +56,12 @@ public final class SampleCountNormaliser {
      * @return log Z_n(R), or negative infinity if it cannot be computed
      */
     public static double logZ(int n, double lambda, double mu, double psi, double rho, double r, double R) {
+        return logZ(n, lambda, mu, psi, rho, r, R, true);
+    }
+
+    /** As logZ; with usePole false the pole method is skipped, as when its check fails (for tests). */
+    static double logZ(int n, double lambda, double mu, double psi, double rho, double r, double R,
+                       boolean usePole) {
         if (n < 2 || !(R > 0) || !(lambda > 0)) {
             return Double.NEGATIVE_INFINITY;
         }
@@ -64,7 +70,7 @@ public final class SampleCountNormaliser {
         // large n: subtract the dominant pole (constant cost in n); if it cannot be done safely, or for
         // small n, the contour integral at the saddle point below
         double[] pole = poleLogRadius(lambda, mu, psi, rho, r, R, p0);
-        if (n >= POLE_MIN_N && pole[1] > 0) {
+        if (usePole && n >= POLE_MIN_N && pole[1] > 0) {
             double lz = logZByPole(n, lambda, mu, psi, rho, r, R, p0, Math.exp(pole[0]));
             if (!Double.isNaN(lz)) {
                 return lz;

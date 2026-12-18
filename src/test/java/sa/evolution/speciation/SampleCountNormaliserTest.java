@@ -133,6 +133,25 @@ public class SampleCountNormaliserTest {
     }
 
     @Test
+    public void testFallbackWithoutPoleSubtraction() {
+        // the path taken when the winding-number check fails: the saddle-point contour, for large n too
+        double[][] cases = {
+                {1.0, 0.5, 0.3, 0.5, 0.0, 6.0, 120},
+                {1.0, 0.5, 0.3, 0.5, 0.0, 0.5, 60},
+                {1.0, 0.5, 0.3, 0.5, 0.0, 3.0, 500},
+                {1.5, 0.5, 1.0, 0.5, 0.5, 2.0, 40},
+        };
+        for (double[] c : cases) {
+            int n = (int) c[6];
+            double expected = logZOde(n, c[0], c[1], c[2], c[3], c[4], c[5], 2000);
+            double withPole = SampleCountNormaliser.logZ(n, c[0], c[1], c[2], c[3], c[4], c[5], true);
+            double fallback = SampleCountNormaliser.logZ(n, c[0], c[1], c[2], c[3], c[4], c[5], false);
+            assertEquals(expected, fallback, 1e-7 * Math.max(1, Math.abs(expected)), java.util.Arrays.toString(c));
+            assertEquals(withPole, fallback, 1e-9 * Math.max(1, Math.abs(expected)), java.util.Arrays.toString(c));
+        }
+    }
+
+    @Test
     public void testValues() {
         // computed with the PhyloLean reference scripts (backward equations, 1500 RK4 steps)
         assertEquals(-5.4538384960, SampleCountNormaliser.logZ(20, 1.0, 0.5, 0.3, 0.5, 0.0, 6.0), 1e-8);
