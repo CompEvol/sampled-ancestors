@@ -86,6 +86,11 @@ public class SABirthDeathModel extends TreeDistribution {
     public Input<Boolean> conditionOnRootInput = new Input<>("conditionOnRoot", "the tree " +
             "likelihood is conditioned on the root height otherwise on the time of origin", false);
 
+    public Input<Boolean> conditionOnSampleCountInput = new Input<>("conditionOnSampleCount", "the tree " +
+            "likelihood is also conditioned on the number of samples (the number of leaves, sampled ancestors " +
+            "included). Requires conditionOnRoot and conditionOnSampling: the density is then that of the tree " +
+            "given the root age, the number of samples and at least one sample on each side of the root", false);
+
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
 
@@ -157,6 +162,11 @@ public class SABirthDeathModel extends TreeDistribution {
         double rootHeight = combinedTree.getTree().getRoot().getHeight();
         if (originSpecified && origin() < rootHeight){
             throw new IllegalArgumentException("Initial value of origin (" + origin() + ") should be greater than initial root height (" +rootHeight + ")");
+        }
+
+        if (conditionOnSampleCountInput.get() && !(conditionOnRootInput.get() && conditionOnSamplingInput.get())) {
+            throw new IllegalArgumentException("conditionOnSampleCount requires conditionOnRoot and conditionOnSampling " +
+                    "to be true (conditioning on an extant sample on each side as well is not implemented).");
         }
 
         if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get()) {
@@ -283,6 +293,24 @@ public class SABirthDeathModel extends TreeDistribution {
 
     protected double pS(double t) {
         return psi*Math.exp((lambda - mu - psi*r) * t);
+    }
+
+    // cache of log Z_n(x1): it depends on the parameters, the root age and n, not on the topology
+    private final double[] normaliserKey = new double[7];
+    private double normaliserValue = Double.NaN;
+
+    /**
+     * log of the probability that the process started by a bifurcation at x1 leaves exactly n samples
+     * with at least one on each side (SampleCountNormaliser).
+     */
+    protected double logSampleCountNormaliser(int n, double x1) {
+        double[] key = {n, lambda, mu, psi, rho, r, x1};
+        if (!Double.isNaN(normaliserValue) && java.util.Arrays.equals(key, normaliserKey)) {
+            return normaliserValue;
+        }
+        normaliserValue = SampleCountNormaliser.logZ(n, lambda, mu, psi, rho, r, x1);
+        System.arraycopy(key, 0, normaliserKey, 0, key.length);
+        return normaliserValue;
     }
 
     protected double q(double t, double c1, double c2) {
@@ -421,7 +449,14 @@ public class SABirthDeathModel extends TreeDistribution {
         }
 
         if (conditionOnSamplingInput.get()) {
-            if (conditionOnRootInput.get()) {
+            if (conditionOnRootInput.get() && conditionOnSampleCountInput.get()) {
+                // P(n samples, a sample on each side | bifurcation at x1), in place of (1 - p0(x1))^2
+                double logZ = logSampleCountNormaliser(tree.getLeafNodeCount(), x1);
+                if (!Double.isFinite(logZ)) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+                logP -= Math.log(lambda) + logZ;
+            } else if (conditionOnRootInput.get()) {
                 logP -= Math.log(lambda*oneMinusP0(x1, c1, c2)* oneMinusP0(x1, c1, c2));
             } else {
                 logP -= Math.log(oneMinusP0(x0, c1, c2));
