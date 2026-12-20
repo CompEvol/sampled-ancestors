@@ -94,6 +94,15 @@ public class SABirthDeathModel extends TreeDistribution {
             "integrated out under the improper uniform prior on (0, infinity): the density is that of the tree " +
             "given the number of samples and at least one sample at the present (requires rho > 0)", false);
 
+    public Input<Boolean> conditionOnExtantCountInput = new Input<>("conditionOnExtantCount", "the tree " +
+            "likelihood is conditioned on the number of extant samples (leaves at the present that are not sampled " +
+            "ancestors); the fossils stay random. Requires rho > 0, and conditionOnSampleCount, conditionOnSampling " +
+            "and conditionOnRhoSampling false (at least one extant sample is implied). Without origin, expectedN " +
+            "and conditionOnRoot, the origin is integrated out under the improper uniform prior on (0, infinity). " +
+            "With conditionOnRoot, the density is that of the tree given the root age, the number of extant samples " +
+            "and at least one sample (of any kind) on each side of the root. With origin or expectedN, the density " +
+            "is that of the tree given the origin and the number of extant samples", false);
+
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
 
@@ -113,8 +122,10 @@ public class SABirthDeathModel extends TreeDistribution {
 
     protected boolean transformT = false;
     protected boolean originSpecified;
-    /** conditionOnSampleCount without an origin or a root condition: the origin integrated out */
+    /** conditionOnSampleCount or conditionOnExtantCount without an origin or a root condition: the origin integrated out */
     protected boolean originIntegrated;
+    /** conditionOnExtantCount */
+    protected boolean extantCount;
 
     protected boolean lambdaExceedsMu = false;
     protected String taxonName;
@@ -131,11 +142,31 @@ public class SABirthDeathModel extends TreeDistribution {
         originSpecified = originInput.get() != null || expectedNInput.get() != null;
         transformT = expectedNInput.get() != null;
 
-        originIntegrated = !originSpecified && !conditionOnRootInput.get() && conditionOnSampleCountInput.get();
+        extantCount = conditionOnExtantCountInput.get();
+        originIntegrated = !originSpecified && !conditionOnRootInput.get()
+                && (conditionOnSampleCountInput.get() || extantCount);
 
         if (!originSpecified && !conditionOnRootInput.get() && !originIntegrated) {
             throw new IllegalArgumentException("Specify one of (origin, expectedN) inputs, set conditionOnRoot input to \"true\", " +
-                    "or set conditionOnSampleCount and conditionOnRhoSampling to \"true\" to integrate the origin out");
+                    "or set conditionOnExtantCount to \"true\" (or conditionOnSampleCount and conditionOnRhoSampling) " +
+                    "to integrate the origin out");
+        }
+
+        if (extantCount) {
+            if (conditionOnSampleCountInput.get()) {
+                throw new IllegalArgumentException("conditionOnExtantCount and conditionOnSampleCount cannot both be true.");
+            }
+            if (conditionOnSamplingInput.get() || conditionOnRhoSamplingInput.get()) {
+                throw new IllegalArgumentException("conditionOnExtantCount replaces conditionOnSampling and " +
+                        "conditionOnRhoSampling: set both to false (with conditionOnRoot, a sample on each side of " +
+                        "the root is part of the conditioning).");
+            }
+            if (rhoProbability.get() == null || !(rhoProbability.get().get() > 0)) {
+                throw new IllegalArgumentException("conditionOnExtantCount requires rho > 0.");
+            }
+            if (taxonInput.get() != null) {
+                throw new IllegalArgumentException("conditionOnExtantCount is not available with the taxon input.");
+            }
         }
 
         if (originSpecified && conditionOnRootInput.get()) {
@@ -172,7 +203,7 @@ public class SABirthDeathModel extends TreeDistribution {
             throw new IllegalArgumentException("Initial value of origin (" + origin() + ") should be greater than initial root height (" +rootHeight + ")");
         }
 
-        if (originIntegrated) {
+        if (originIntegrated && !extantCount) {
             if (!conditionOnRhoSamplingInput.get() || conditionOnSamplingInput.get()) {
                 throw new IllegalArgumentException("conditionOnSampleCount without origin or conditionOnRoot integrates the " +
                         "origin out and conditions on at least one sample at the present: set conditionOnRhoSampling " +
@@ -190,7 +221,7 @@ public class SABirthDeathModel extends TreeDistribution {
                     "origin, no conditionOnRoot and conditionOnRhoSampling (the origin integrated out).");
         }
 
-        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get()) {
+        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get() && !extantCount) {
             throw new IllegalArgumentException("When conditioning on the root, we always assume that both sides of the initial bifurcation event are sampled. Please set either " +
                     "conditionOnSampling or conditionOnRhoSampling to true.");
         }
@@ -484,7 +515,18 @@ public class SABirthDeathModel extends TreeDistribution {
         }
         
         logP = 0;
-        if (originIntegrated) {
+        int m = 0;
+        if (extantCount) {
+            m = extantSampleCount(tree);
+            if (rho == 0 || m == 0) {
+                return Double.NEGATIVE_INFINITY;
+            }
+        }
+        if (originIntegrated && extantCount) {
+            // the origin integrated out: g(x0) becomes its integral above the root age, and the density
+            // is divided by Z_m = integral over the origin of P(m extant samples)
+            logP = log_qTail(x1, c1, c2) - ExtantCountNormaliser.logZ(m, lambda, mu + r * psi, rho);
+        } else if (originIntegrated) {
             // the origin integrated out: g(x0) becomes its integral above the root age, and the
             // density is divided by Z_n; the tree must have a sample at the present
             if (rho == 0 || !hasExtantSample(tree)) {
@@ -497,6 +539,13 @@ public class SABirthDeathModel extends TreeDistribution {
             logP = log_qTail(x1, c1, c2) - logZ;
         } else if (!conditionOnRootInput.get()){
             logP = -Math.log(q(x0, c1, c2));
+            if (extantCount) {
+                double logZ = ExtantCountNormaliser.logProbability(m, lambda, mu + r * psi, rho, x0);
+                if (!Double.isFinite(logZ)) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+                logP -= logZ;
+            }
         } else {
             if (tree.getRoot().isFake()){ //when conditioning on the root we assume the process
                 //starts at the time of the first branching event and
@@ -504,6 +553,15 @@ public class SABirthDeathModel extends TreeDistribution {
                 return Double.NEGATIVE_INFINITY;
             } else {
                 logP = -Math.log(q(x1, c1, c2));
+                if (extantCount) {
+                    // P(m extant samples, a sample on each side | bifurcation at x1), in place of the
+                    // (1 - p0(x1))^2 of conditionOnSampling, with the same factor lambda
+                    double logZ = ExtantCountNormaliser.logZRoot(m, lambda, mu, psi, rho, r, x1);
+                    if (!Double.isFinite(logZ)) {
+                        return Double.NEGATIVE_INFINITY;
+                    }
+                    logP -= Math.log(lambda) + logZ;
+                }
             }
         }
 
@@ -560,15 +618,21 @@ public class SABirthDeathModel extends TreeDistribution {
         return logP;
     }
 
-    /** A leaf that is not a sampled ancestor, at the present (the threshold of the tip terms below). */
-    private boolean hasExtantSample(Tree tree) {
+    /** The number of leaves that are not sampled ancestors, at the present (the threshold of the tip terms). */
+    private int extantSampleCount(Tree tree) {
+        int m = 0;
         for (int i = 0; i < tree.getNodeCount(); i++) {
             if (tree.getNode(i).isLeaf() && !tree.getNode(i).isDirectAncestor()
                     && combinedTree.getHeightOfNode(i) <= 0.000000000005) {
-                return true;
+                m++;
             }
         }
-        return false;
+        return m;
+    }
+
+    /** A leaf that is not a sampled ancestor, at the present (the threshold of the tip terms below). */
+    private boolean hasExtantSample(Tree tree) {
+        return extantSampleCount(tree) > 0;
     }
 
     @Override
