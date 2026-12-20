@@ -107,15 +107,18 @@ public class SABirthDeathModel extends TreeDistribution {
             "likelihood is conditioned on the samples: the number of extant samples, the number of fossils and the " +
             "fossil ages; the topology, the bifurcation times and which fossils are sampled ancestors stay random. " +
             "This is the law for an analysis with fixed fossil ages (do not use it if the fossil ages are sampled). " +
-            "The origin is integrated out under the improper uniform prior on (0, infinity): requires no origin, " +
-            "expectedN or conditionOnRoot, rho > 0, and the other condition inputs false", false);
+            "Without origin, expectedN and conditionOnRoot, the origin is integrated out under the improper uniform " +
+            "prior on (0, infinity); with conditionOnRoot the density is given the root age (a bifurcation with a " +
+            "sample on each side); with origin or expectedN it is given the origin. Requires rho > 0 and the other " +
+            "condition inputs false", false);
 
     public Input<Boolean> conditionOnExtantAndFossilCountsInput = new Input<>("conditionOnExtantAndFossilCounts",
             "the tree likelihood is conditioned on the number of extant samples and the number of fossils; the fossil " +
             "ages, the topology, the bifurcation times and which fossils are sampled ancestors stay random, so fixed " +
-            "fossil ages are data and the density includes their likelihood. The origin is integrated out under the " +
-            "improper uniform prior on (0, infinity): requires no origin, expectedN or conditionOnRoot, rho > 0, and " +
-            "the other condition inputs false", false);
+            "fossil ages are data and the density includes their likelihood. Without origin, expectedN and " +
+            "conditionOnRoot, the origin is integrated out under the improper uniform prior on (0, infinity); with " +
+            "conditionOnRoot the density is given the root age (a bifurcation with a sample on each side); with " +
+            "origin or expectedN it is given the origin. Requires rho > 0 and the other condition inputs false", false);
 
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
@@ -171,10 +174,6 @@ public class SABirthDeathModel extends TreeDistribution {
         }
         if (fossilAges || fossilCount) {
             String name = fossilAges ? "conditionOnFossilAges" : "conditionOnExtantAndFossilCounts";
-            if (originSpecified || conditionOnRootInput.get()) {
-                throw new IllegalArgumentException(name + " integrates the origin out: remove the origin " +
-                        "and expectedN inputs and set conditionOnRoot to false.");
-            }
             if (conditionOnSampleCountInput.get() || extantCount || conditionOnSamplingInput.get()
                     || conditionOnRhoSamplingInput.get()) {
                 throw new IllegalArgumentException(name + " replaces the other conditions: set " +
@@ -264,7 +263,8 @@ public class SABirthDeathModel extends TreeDistribution {
                     "origin, no conditionOnRoot and conditionOnRhoSampling (the origin integrated out).");
         }
 
-        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get() && !extantCount) {
+        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get() && !extantCount
+                && !fossilAges && !fossilCount) {
             throw new IllegalArgumentException("When conditioning on the root, we always assume that both sides of the initial bifurcation event are sampled. Please set either " +
                     "conditionOnSampling or conditionOnRhoSampling to true.");
         }
@@ -573,11 +573,18 @@ public class SABirthDeathModel extends TreeDistribution {
                 return Double.NEGATIVE_INFINITY;
             }
             int k = fossilAgesOf(tree).length;
-            double logZ = logFossilCountNormaliser(k, m);
+            if (conditionOnRootInput.get() && tree.getRoot().isFake()) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double age = originIntegrated ? Double.POSITIVE_INFINITY : conditionOnRootInput.get() ? x1 : x0;
+            double logZ = logFossilCountNormaliser(k, m, age);
             if (!Double.isFinite(logZ)) {
                 return Double.NEGATIVE_INFINITY;
             }
-            logP = log_qTail(x1, c1, c2) - logZ - logFactorial(m) - logFactorial(k);
+            // integrated: m! k! Z_{k,m}; given the origin: m! k! P_T(k, m); given the root age: m! k! lambda Z_{k,m}(R)
+            double base = originIntegrated ? log_qTail(x1, c1, c2)
+                    : conditionOnRootInput.get() ? -Math.log(q(x1, c1, c2)) - Math.log(lambda) : -Math.log(q(x0, c1, c2));
+            logP = base - logZ - logFactorial(m) - logFactorial(k);
         } else if (fossilAges) {
             // the origin integrated out, and the density divided by its integral over the trees with the same
             // samples: the same extant count and the same fossil ages
@@ -585,11 +592,17 @@ public class SABirthDeathModel extends TreeDistribution {
             if (m == 0) {
                 return Double.NEGATIVE_INFINITY;
             }
-            double logZ = logFossilAgesNormaliser(m, fossilAgesOf(tree));
+            if (conditionOnRootInput.get() && tree.getRoot().isFake()) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double age = originIntegrated ? Double.POSITIVE_INFINITY : conditionOnRootInput.get() ? x1 : x0;
+            double logZ = logFossilAgesNormaliser(m, fossilAgesOf(tree), age);
             if (!Double.isFinite(logZ)) {
                 return Double.NEGATIVE_INFINITY;
             }
-            logP = log_qTail(x1, c1, c2) - logZ;
+            double base = originIntegrated ? log_qTail(x1, c1, c2)
+                    : conditionOnRootInput.get() ? -Math.log(q(x1, c1, c2)) : -Math.log(q(x0, c1, c2));
+            logP = base - logZ;
         } else if (originIntegrated && extantCount) {
             // the origin integrated out: g(x0) becomes its integral above the root age, and the density
             // is divided by Z_m = integral over the origin of P(m extant samples)
@@ -687,16 +700,18 @@ public class SABirthDeathModel extends TreeDistribution {
     }
 
     // cache of log Z_{k,m}: it depends on the parameters, k and m, not on the tree otherwise
-    private final double[] fossilCountKey = new double[7];
+    private final double[] fossilCountKey = new double[8];
     private double fossilCountValue = Double.NaN;
 
     /** log Z_{k,m}, the normaliser given k fossils and m extant samples (FossilCountNormaliser). */
-    protected double logFossilCountNormaliser(int k, int m) {
-        double[] key = {k, m, lambda, mu, psi, rho, r};
+    protected double logFossilCountNormaliser(int k, int m, double age) {
+        double[] key = {k, m, lambda, mu, psi, rho, r, age};
         if (!Double.isNaN(fossilCountValue) && java.util.Arrays.equals(key, fossilCountKey)) {
             return fossilCountValue;
         }
-        fossilCountValue = FossilCountNormaliser.logZ(k, m, lambda, mu, psi, rho, r);
+        fossilCountValue = Double.isInfinite(age) ? FossilCountNormaliser.logZ(k, m, lambda, mu, psi, rho, r)
+                : conditionOnRootInput.get() ? FossilCountNormaliser.logZRoot(k, m, lambda, mu, psi, rho, r, age)
+                : FossilCountNormaliser.logZOrigin(k, m, lambda, mu, psi, rho, r, age);
         System.arraycopy(key, 0, fossilCountKey, 0, key.length);
         return fossilCountValue;
     }
@@ -729,14 +744,16 @@ public class SABirthDeathModel extends TreeDistribution {
     private double fossilNormaliserValue = Double.NaN;
 
     /** log of the normaliser given m extant samples and the fossil ages (FossilAgesNormaliser). */
-    protected double logFossilAgesNormaliser(int m, double[] ages) {
-        double[] key = new double[ages.length + 6];
-        key[0] = m; key[1] = lambda; key[2] = mu; key[3] = psi; key[4] = rho; key[5] = r;
-        System.arraycopy(ages, 0, key, 6, ages.length);
+    protected double logFossilAgesNormaliser(int m, double[] ages, double age) {
+        double[] key = new double[ages.length + 7];
+        key[0] = m; key[1] = lambda; key[2] = mu; key[3] = psi; key[4] = rho; key[5] = r; key[6] = age;
+        System.arraycopy(ages, 0, key, 7, ages.length);
         if (!Double.isNaN(fossilNormaliserValue) && java.util.Arrays.equals(key, fossilNormaliserKey)) {
             return fossilNormaliserValue;
         }
-        fossilNormaliserValue = FossilAgesNormaliser.logZ(m, ages, lambda, mu, psi, rho, r);
+        fossilNormaliserValue = Double.isInfinite(age) ? FossilAgesNormaliser.logZ(m, ages, lambda, mu, psi, rho, r)
+                : conditionOnRootInput.get() ? FossilAgesNormaliser.logZRoot(m, ages, lambda, mu, psi, rho, r, age)
+                : FossilAgesNormaliser.logZOrigin(m, ages, lambda, mu, psi, rho, r, age);
         fossilNormaliserKey = key;
         return fossilNormaliserValue;
     }

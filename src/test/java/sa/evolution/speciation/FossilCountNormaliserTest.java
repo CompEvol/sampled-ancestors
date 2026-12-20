@@ -128,7 +128,7 @@ public class FossilCountNormaliserTest {
     @Test
     public void testValidation() throws Exception {
         Tree tree = new ZeroBranchSATreeParser("((E1:1,F:0.5):1,E2:2);", false, true, 0);
-        for (String other : new String[]{"conditionOnRoot", "conditionOnSampling", "conditionOnRhoSampling",
+        for (String other : new String[]{"conditionOnSampling", "conditionOnRhoSampling",
                 "conditionOnExtantCount", "conditionOnSampleCount", "conditionOnFossilAges"}) {
             SABirthDeathModel m = new SABirthDeathModel();
             m.setInputValue("tree", tree);

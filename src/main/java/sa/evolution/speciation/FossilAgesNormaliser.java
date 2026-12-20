@@ -42,6 +42,44 @@ public final class FossilAgesNormaliser {
      * @return log Z, negative infinity for invalid arguments
      */
     public static double logZ(int m, double[] fossilAges, double lambda, double mu, double psi, double rho, double r) {
+        return logZ(m, fossilAges, lambda, mu, psi, rho, r, Double.POSITIVE_INFINITY, 0);
+    }
+
+    /**
+     * log Z given the origin T: the integral of the density of {@link SABirthDeathModel} given the origin over the
+     * trees with the same samples, g(T) &#934;_k'(u_T), the expansion taken about u_T.
+     *
+     * @return log Z, negative infinity for invalid arguments or a fossil not younger than T
+     */
+    public static double logZOrigin(int m, double[] fossilAges, double lambda, double mu, double psi, double rho, double r,
+                                    double T) {
+        if (!(T > 0) || Double.isInfinite(T)) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        return logZ(m, fossilAges, lambda, mu, psi, rho, r, T, 1);
+    }
+
+    /**
+     * log Z given the root age R (a bifurcation with a sample on each side): the integral of the density of
+     * {@link SABirthDeathModel} with conditionOnRoot, before any conditioning, over the trees with the same samples,
+     * lambda g(R)^2 &#934;_k''(u_R): two lineages at R join at the root.
+     *
+     * @return log Z, negative infinity for invalid arguments or a fossil not younger than R
+     */
+    public static double logZRoot(int m, double[] fossilAges, double lambda, double mu, double psi, double rho, double r,
+                                  double R) {
+        if (!(R > 0) || Double.isInfinite(R) || m + fossilAges.length < 2) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        return logZ(m, fossilAges, lambda, mu, psi, rho, r, R, 2);
+    }
+
+    /**
+     * The recursion expanded about u_X (X = infinity, the origin or the root age), returning the Taylor
+     * coefficient of order e of &#934;_k times the factor of the mode.
+     */
+    static double logZ(int m, double[] fossilAges, double lambda, double mu, double psi, double rho, double r,
+                       double X, int e) {
         int k = fossilAges.length;
         if (m < 1 || !(lambda > 0) || !(mu >= 0) || !(psi >= 0) || !(rho > 0 && rho <= 1) || !(r >= 0 && r <= 1)
                 || (k > 0 && psi == 0)) {
@@ -49,17 +87,18 @@ public final class FossilAgesNormaliser {
         }
         double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
         double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
-        double logUInf = logD(0, lambda, c1, c2);
+        double logUInf = logD(0, X, lambda, c1, c2);
 
-        // Phi_0 about u_inf: (m-1)! (4 rho)^m C(m, j) u_inf^(m-j), j <= min(k, m)
-        double[] phi = new double[k + 1];
-        double[] logC = new double[k + 1];
+        // Phi_0 about u_X: (m-1)! (4 rho)^m C(m, j) u_X^(m-j), j <= min(k + e, m)
+        int len = k + e;
+        double[] phi = new double[len + 1];
+        double[] logC = new double[len + 1];
         double max = Double.NEGATIVE_INFINITY;
-        for (int j = 0; j <= Math.min(k, m); j++) {
+        for (int j = 0; j <= Math.min(len, m); j++) {
             logC[j] = logBinomial(m, j) + (m - j) * logUInf;
             max = Math.max(max, logC[j]);
         }
-        for (int j = 0; j <= Math.min(k, m); j++) {
+        for (int j = 0; j <= Math.min(len, m); j++) {
             phi[j] = Math.exp(logC[j] - max);
         }
         double logScale = logFactorial(m - 1) + m * Math.log(4 * rho) + max;
@@ -67,20 +106,20 @@ public final class FossilAgesNormaliser {
         double[] ages = fossilAges.clone();
         Arrays.sort(ages);
         double a = psi * (1 - r);
-        double[] dphi = new double[k + 1];
+        double[] dphi = new double[len + 1];
         for (int i = 0; i < k; i++) {
             double s = ages[i];
-            if (!(s > 0)) {
+            if (!(s > 0) || !(s < X)) {
                 return Double.NEGATIVE_INFINITY;
             }
-            double d = Math.exp(logD(s, lambda, c1, c2));
+            double d = Math.exp(logD(s, X, lambda, c1, c2));
             double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
             if (!Double.isFinite(w)) {
                 return Double.NEGATIVE_INFINITY;      // q(s) overflows: an age far beyond any data
             }
             // (y' + d) (a + w d + w y') = e0 + e1 y' + e2 y'^2
             double e0 = d * (a + w * d), e1 = a + 2 * w * d, e2 = w;
-            int top = k - i;          // phi has coefficients 0..top; keep 0..top-1 after the step
+            int top = len - i;        // phi has coefficients 0..top; keep 0..top-1 after the step
             for (int j = 0; j < top; j++) {
                 dphi[j] = (j + 1) * phi[j + 1];
             }
@@ -101,13 +140,30 @@ public final class FossilAgesNormaliser {
             }
             logScale += Math.log(mx);
         }
-        return Math.log(phi[0]) + logScale - Math.log(lambda);
+        if (!(phi[e] > 0)) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        double logCoef = Math.log(phi[e]) + logScale;
+        if (e == 0) {
+            return logCoef - Math.log(lambda);                                   // Phi_k(u_inf) / lambda
+        } else if (e == 1) {
+            return logCoef - logQ(X, c1, c2);                                    // g(T) Phi_k'(u_T)
+        }
+        return Math.log(2 * lambda) + logCoef - 2 * logQ(X, c1, c2);              // lambda g(R)^2 Phi_k''(u_R)
     }
 
     /** log(u_inf - u(s)) = log(lambda &#8747;_s^&#8734; g). */
     static double logD(double s, double lambda, double c1, double c2) {
-        return Math.log(lambda) - Math.log(c1) - Math.log(1 + c2) - c1 * s
-                - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * s));
+        return logD(s, Double.POSITIVE_INFINITY, lambda, c1, c2);
+    }
+
+    /** log(u_X - u(s)) = log(lambda &#8747;_s^X g), s &lt; X &lt;= infinity. */
+    static double logD(double s, double X, double lambda, double c1, double c2) {
+        double v = Math.log(lambda) - Math.log(c1) - c1 * s - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * s));
+        if (Double.isInfinite(X)) {
+            return v - Math.log(1 + c2);
+        }
+        return v + Math.log(-Math.expm1(-c1 * (X - s))) - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * X));
     }
 
     /** log q(s), q = 1/g = (e^(c1 s/2) (1 + c2) + e^(-c1 s/2) (1 - c2))^2. */
