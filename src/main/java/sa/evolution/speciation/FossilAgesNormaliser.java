@@ -75,6 +75,9 @@ public final class FossilAgesNormaliser {
             }
             double d = Math.exp(logD(s, lambda, c1, c2));
             double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            if (!Double.isFinite(w)) {
+                return Double.NEGATIVE_INFINITY;      // q(s) overflows: an age far beyond any data
+            }
             // (y' + d) (a + w d + w y') = e0 + e1 y' + e2 y'^2
             double e0 = d * (a + w * d), e1 = a + 2 * w * d, e2 = w;
             int top = k - i;          // phi has coefficients 0..top; keep 0..top-1 after the step

@@ -110,6 +110,13 @@ public class SABirthDeathModel extends TreeDistribution {
             "The origin is integrated out under the improper uniform prior on (0, infinity): requires no origin, " +
             "expectedN or conditionOnRoot, rho > 0, and the other condition inputs false", false);
 
+    public Input<Boolean> conditionOnExtantAndFossilCountsInput = new Input<>("conditionOnExtantAndFossilCounts",
+            "the tree likelihood is conditioned on the number of extant samples and the number of fossils; the fossil " +
+            "ages, the topology, the bifurcation times and which fossils are sampled ancestors stay random, so fixed " +
+            "fossil ages are data and the density includes their likelihood. The origin is integrated out under the " +
+            "improper uniform prior on (0, infinity): requires no origin, expectedN or conditionOnRoot, rho > 0, and " +
+            "the other condition inputs false", false);
+
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
 
@@ -135,6 +142,8 @@ public class SABirthDeathModel extends TreeDistribution {
     protected boolean extantCount;
     /** conditionOnFossilAges */
     protected boolean fossilAges;
+    /** conditionOnExtantAndFossilCounts */
+    protected boolean fossilCount;
 
     protected boolean lambdaExceedsMu = false;
     protected String taxonName;
@@ -153,25 +162,30 @@ public class SABirthDeathModel extends TreeDistribution {
 
         extantCount = conditionOnExtantCountInput.get();
         fossilAges = conditionOnFossilAgesInput.get();
+        fossilCount = conditionOnExtantAndFossilCountsInput.get();
         originIntegrated = !originSpecified && !conditionOnRootInput.get()
-                && (conditionOnSampleCountInput.get() || extantCount || fossilAges);
+                && (conditionOnSampleCountInput.get() || extantCount || fossilAges || fossilCount);
 
-        if (fossilAges) {
+        if (fossilAges && fossilCount) {
+            throw new IllegalArgumentException("conditionOnFossilAges and conditionOnExtantAndFossilCounts cannot both be true.");
+        }
+        if (fossilAges || fossilCount) {
+            String name = fossilAges ? "conditionOnFossilAges" : "conditionOnExtantAndFossilCounts";
             if (originSpecified || conditionOnRootInput.get()) {
-                throw new IllegalArgumentException("conditionOnFossilAges integrates the origin out: remove the origin " +
+                throw new IllegalArgumentException(name + " integrates the origin out: remove the origin " +
                         "and expectedN inputs and set conditionOnRoot to false.");
             }
             if (conditionOnSampleCountInput.get() || extantCount || conditionOnSamplingInput.get()
                     || conditionOnRhoSamplingInput.get()) {
-                throw new IllegalArgumentException("conditionOnFossilAges replaces the other conditions: set " +
+                throw new IllegalArgumentException(name + " replaces the other conditions: set " +
                         "conditionOnSampleCount, conditionOnExtantCount, conditionOnSampling and conditionOnRhoSampling " +
                         "to false.");
             }
             if (rhoProbability.get() == null || !(rhoProbability.get().get() > 0)) {
-                throw new IllegalArgumentException("conditionOnFossilAges requires rho > 0.");
+                throw new IllegalArgumentException(name + " requires rho > 0.");
             }
             if (taxonInput.get() != null) {
-                throw new IllegalArgumentException("conditionOnFossilAges is not available with the taxon input.");
+                throw new IllegalArgumentException(name + " is not available with the taxon input.");
             }
         }
 
@@ -232,7 +246,7 @@ public class SABirthDeathModel extends TreeDistribution {
             throw new IllegalArgumentException("Initial value of origin (" + origin() + ") should be greater than initial root height (" +rootHeight + ")");
         }
 
-        if (originIntegrated && !extantCount && !fossilAges) {
+        if (originIntegrated && !extantCount && !fossilAges && !fossilCount) {
             if (!conditionOnRhoSamplingInput.get() || conditionOnSamplingInput.get()) {
                 throw new IllegalArgumentException("conditionOnSampleCount without origin or conditionOnRoot integrates the " +
                         "origin out and conditions on at least one sample at the present: set conditionOnRhoSampling " +
@@ -551,7 +565,20 @@ public class SABirthDeathModel extends TreeDistribution {
                 return Double.NEGATIVE_INFINITY;
             }
         }
-        if (fossilAges) {
+        if (fossilCount) {
+            // the origin integrated out, and the density divided by its integral over the trees with the same
+            // numbers of extant samples and fossils, their ages included: m! k! Z_{k,m}
+            m = extantSampleCount(tree);
+            if (m == 0) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            int k = fossilAgesOf(tree).length;
+            double logZ = logFossilCountNormaliser(k, m);
+            if (!Double.isFinite(logZ)) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            logP = log_qTail(x1, c1, c2) - logZ - logFactorial(m) - logFactorial(k);
+        } else if (fossilAges) {
             // the origin integrated out, and the density divided by its integral over the trees with the same
             // samples: the same extant count and the same fossil ages
             m = extantSampleCount(tree);
@@ -657,6 +684,29 @@ public class SABirthDeathModel extends TreeDistribution {
         }
 
         return logP;
+    }
+
+    // cache of log Z_{k,m}: it depends on the parameters, k and m, not on the tree otherwise
+    private final double[] fossilCountKey = new double[7];
+    private double fossilCountValue = Double.NaN;
+
+    /** log Z_{k,m}, the normaliser given k fossils and m extant samples (FossilCountNormaliser). */
+    protected double logFossilCountNormaliser(int k, int m) {
+        double[] key = {k, m, lambda, mu, psi, rho, r};
+        if (!Double.isNaN(fossilCountValue) && java.util.Arrays.equals(key, fossilCountKey)) {
+            return fossilCountValue;
+        }
+        fossilCountValue = FossilCountNormaliser.logZ(k, m, lambda, mu, psi, rho, r);
+        System.arraycopy(key, 0, fossilCountKey, 0, key.length);
+        return fossilCountValue;
+    }
+
+    private static double logFactorial(int n) {
+        double s = 0;
+        for (int i = 2; i <= n; i++) {
+            s += Math.log(i);
+        }
+        return s;
     }
 
     /** The ages of the leaves (tips and sampled ancestors) above the present, sorted. */
