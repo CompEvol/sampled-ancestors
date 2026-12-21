@@ -52,8 +52,10 @@ public class FossilCountNormaliserTest {
     @Test
     public void testOneFossilIntegratesToOne() throws Exception {
         for (double r : new double[]{0.0, 0.4}) {
-            double sa = tail(s -> density("(E:" + s + ",F:0.0);", r), 0, 3000);
-            double tip = tail(s -> tail(x1 -> density("(E:" + x1 + ",F:" + (x1 - s) + ");", r), s, 400), 0, 400);
+            // both orientations of the root, as the sampler visits them
+            double sa = tail(s -> density("(E:" + s + ",F:0.0);", r) + density("(F:0.0,E:" + s + ");", r), 0, 3000);
+            double tip = tail(s -> tail(x1 -> density("(E:" + x1 + ",F:" + (x1 - s) + ");", r)
+                    + density("(F:" + (x1 - s) + ",E:" + x1 + ");", r), s, 400), 0, 400);
             assertEquals(1.0, sa + tip, 2e-4, "r = " + r);
         }
     }
@@ -61,7 +63,8 @@ public class FossilCountNormaliserTest {
     /** Two extant samples, no fossil: the cherry height integrated. */
     @Test
     public void testNoFossilIntegratesToOne() throws Exception {
-        double total = tail(h -> density("(E1:" + h + ",E2:" + h + ");", 0.3), 0, 4000);
+        double total = tail(h -> density("(E1:" + h + ",E2:" + h + ");", 0.3)
+                + density("(E2:" + h + ",E1:" + h + ");", 0.3), 0, 4000);
         assertEquals(1.0, total, 1e-6);
     }
 

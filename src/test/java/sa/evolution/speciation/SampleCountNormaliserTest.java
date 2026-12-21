@@ -196,7 +196,9 @@ public class SampleCountNormaliserTest {
             int n = tree.getLeafNodeCount();
             double p0 = SampleCountNormaliser.p0(2.25, 1.05, 0.45, 0.4, x1, 0.0, 0.0, r)[0];
             double logZ = SampleCountNormaliser.logZ(n, 2.25, 1.05, 0.45, 0.4, r, x1);
-            assertEquals(2 * Math.log(1 - p0) - logZ, logB - logA, 1e-10);
+            // and law (B) is normalised over the sampled space: n! labellings, 2^(n-1) orientations
+            double logSpace = logFactorial(n) + (n - 1) * Math.log(2);
+            assertEquals(2 * Math.log(1 - p0) - logZ - logSpace, logB - logA, 1e-10);
         }
     }
 
@@ -214,5 +216,11 @@ public class SampleCountNormaliserTest {
         m.setInputValue("deathRate", new RealScalarParam<>(1.05, NonNegativeReal.INSTANCE));
         m.setInputValue("samplingRate", new RealScalarParam<>(0.45, NonNegativeReal.INSTANCE));
         assertThrows(IllegalArgumentException.class, m::initAndValidate);
+    }
+
+    static double logFactorial(int n) {
+        double s = 0;
+        for (int i = 2; i <= n; i++) s += Math.log(i);
+        return s;
     }
 }

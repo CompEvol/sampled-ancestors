@@ -256,7 +256,9 @@ public class ExtantSampleCountNormaliserTest {
             tail *= hh / 3;
             assertEquals(Math.log(tail), given.log_qTail(x1, c1, c2), 1e-9);
             double logZ = ExtantSampleCountNormaliser.logZ(n, 2.25, 1.05, 0.45, 0.4, r);
-            assertEquals(Math.log(given.q(x0, c1, c2)) + Math.log(tail) - logZ, logIntegrated - logGiven, 1e-9);
+            // the integrated density is normalised over the sampled space: n! labellings, 2^(n-1) orientations
+            double logSpace = SampleCountNormaliserTest.logFactorial(n) + (n - 1) * Math.log(2);
+            assertEquals(Math.log(given.q(x0, c1, c2)) + Math.log(tail) - logZ - logSpace, logIntegrated - logGiven, 1e-9);
         }
     }
 

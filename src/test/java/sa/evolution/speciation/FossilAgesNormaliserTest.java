@@ -66,8 +66,10 @@ public class FossilAgesNormaliserTest {
     public void testOneFossilIntegratesToOne() throws Exception {
         double s = 0.8;
         for (double r : new double[]{0.0, 0.4}) {
-            double sa = density("(E:" + s + ",F:0.0);", r);
-            double tip = tail(x1 -> density("(E:" + x1 + ",F:" + (x1 - s) + ");", r), s, 4000);
+            // both orientations of the root, as the sampler visits them: F to the right or to the left
+            double sa = density("(E:" + s + ",F:0.0);", r) + density("(F:0.0,E:" + s + ");", r);
+            double tip = tail(x1 -> density("(E:" + x1 + ",F:" + (x1 - s) + ");", r)
+                    + density("(F:" + (x1 - s) + ",E:" + x1 + ");", r), s, 4000);
             assertEquals(1.0, sa + tip, 1e-5, "r = " + r);
         }
     }
@@ -88,7 +90,8 @@ public class FossilAgesNormaliserTest {
         // F a sampled ancestor: on Ei below the root h > s, or above the root h < s (the root is F)
         double saBelow = 2 * tail(h -> density("((E1:" + s + ",F:0.0):" + (h - s) + ",E2:" + h + ");", r), s, 4000);
         double saAbove = range(h -> density("((E1:" + h + ",E2:" + h + "):" + (s - h) + ",F:0.0);", r), 0, s, 4000);
-        assertEquals(1.0, cherry + withF + saBelow + saAbove, 2e-4);
+        // each tree in its orientations(3) = 4 orientations, as the sampler visits them
+        assertEquals(1.0, orientations(3) * (cherry + withF + saBelow + saAbove), 2e-4);
     }
 
     /**
@@ -195,5 +198,13 @@ public class FossilAgesNormaliserTest {
             m.setInputValue("samplingRate", new RealScalarParam<>(PSI, NonNegativeReal.INSTANCE));
             assertThrows(IllegalArgumentException.class, m::initAndValidate, other);
         }
+    }
+
+    /**
+     * The number of orientations in which the sampler visits a tree with n samples: each of its n - 1 internal
+     * nodes, the fake node of a sampled ancestor included, has a left and a right child.
+     */
+    static double orientations(int n) {
+        return Math.pow(2, n - 1);
     }
 }
