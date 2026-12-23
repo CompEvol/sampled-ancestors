@@ -165,6 +165,53 @@ public class FossilAgesNormaliserTest {
         }
     }
 
+    /**
+     * Many fossils: the coefficients of the recursion span more than the range of a double, and the smallest,
+     * from which the value is read, must not be lost. The expected values are from the recursion in 60-digit
+     * decimal arithmetic.
+     */
+    @Test
+    public void testManyFossils() {
+        double lambda = 1.5, mu = 0.5, psi = 0.4, rho = 0.7, X = 6;
+        java.util.Random rng = new java.util.Random(7);
+        double[] ages = new double[1000];
+        for (int i = 0; i < ages.length; i++) ages[i] = 5 * (0.001 + 0.998 * rng.nextDouble());
+        double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
+        double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
+        double logQ = FossilAgesNormaliser.logQ(X, c1, c2);
+        // log Phi(u_inf), log Phi'(u_X), log Phi''(u_X) with 50 extant samples
+        assertEquals(3787.0364209152613,
+                FossilAgesNormaliser.logZ(50, ages, lambda, mu, psi, rho, 0) + Math.log(lambda), 1e-8);
+        assertEquals(3783.4012088532672,
+                FossilAgesNormaliser.logZOrigin(50, ages, lambda, mu, psi, rho, 0, X) + logQ, 1e-8);
+        assertEquals(3797.6834059506523,
+                FossilAgesNormaliser.logZRoot(50, ages, lambda, mu, psi, rho, 0, X) - Math.log(lambda) + 2 * logQ, 1e-8);
+    }
+
+    /** The recursion on the ratios of the coefficients agrees with the one on their logarithms. */
+    @Test
+    public void testAgainstLogRecursion() {
+        java.util.Random rng = new java.util.Random(11);
+        for (int t = 0; t < 40; t++) {
+            int m = 1 + rng.nextInt(60), k = rng.nextInt(t < 35 ? 80 : 1500), e = rng.nextInt(3);
+            double[] ages = new double[k];
+            for (int i = 0; i < k; i++) ages[i] = 0.01 + 3 * rng.nextDouble();
+            java.util.Arrays.sort(ages);
+            double lambda = 0.3 + 2 * rng.nextDouble(), mu = 2 * rng.nextDouble(), psi = 0.1 + rng.nextDouble();
+            double rho = 0.05 + 0.95 * rng.nextDouble(), r = rng.nextInt(3) == 0 ? 0 : rng.nextDouble();
+            double X = e == 0 ? Double.POSITIVE_INFINITY : 3.5;
+            if (e == 2 && m + k < 2) continue;
+            double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
+            double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
+            double a = FossilAgesNormaliser.logZ(m, ages, lambda, mu, psi, rho, r, X, e);
+            double l = FossilAgesNormaliser.logCoefByLogs(m, ages, lambda, mu, psi, rho, r, X, e, c1, c2);
+            double b = e == 0 ? l - Math.log(lambda)
+                    : e == 1 ? l - FossilAgesNormaliser.logQ(X, c1, c2)
+                    : Math.log(2 * lambda) + l - 2 * FossilAgesNormaliser.logQ(X, c1, c2);
+            assertEquals(b, a, 1e-9 * Math.max(1, Math.abs(b)), "case " + t);
+        }
+    }
+
     /** O(k^2): 1000 fossils and 200 extant samples well within a millisecond-scale budget. */
     @Test
     public void testSpeed() {

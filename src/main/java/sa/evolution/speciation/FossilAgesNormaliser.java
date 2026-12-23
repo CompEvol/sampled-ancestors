@@ -21,7 +21,8 @@ import java.util.Arrays;
  * </pre>
  * the fossils taken from the youngest. Expanded about u_&#8734;, where u_&#8734; - u_s = lambda &#8747;_s^&#8734; g, every coefficient
  * is positive, so nothing cancels; only the Taylor coefficients of order at most k - i of &#934;_i are needed, so
- * the cost is O(k^2) and does not depend on m. Integrated over the fossil ages, n! times nothing else, it gives
+ * the cost is O(k^2) and does not depend on m. The coefficients are kept by the ratios of neighbours, which
+ * stay within the range of a double when the coefficients do not. Integrated over the fossil ages, n! times nothing else, it gives
  * the probability that the process leaves k fossils and m extant samples (CODEPhylo/phylolean#40).
  */
 public final class FossilAgesNormaliser {
@@ -87,69 +88,136 @@ public final class FossilAgesNormaliser {
         }
         double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
         double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
-        double logUInf = logD(0, X, lambda, c1, c2);
-
-        // Phi_0 about u_X: (m-1)! (4 rho)^m C(m, j) u_X^(m-j), j <= min(k + e, m)
-        int len = k + e;
-        double[] phi = new double[len + 1];
-        double[] logC = new double[len + 1];
-        double max = Double.NEGATIVE_INFINITY;
-        for (int j = 0; j <= Math.min(len, m); j++) {
-            logC[j] = logBinomial(m, j) + (m - j) * logUInf;
-            max = Math.max(max, logC[j]);
-        }
-        for (int j = 0; j <= Math.min(len, m); j++) {
-            phi[j] = Math.exp(logC[j] - max);
-        }
-        double logScale = logFactorial(m - 1) + m * Math.log(4 * rho) + max;
-
         double[] ages = fossilAges.clone();
         Arrays.sort(ages);
-        double a = psi * (1 - r);
-        double[] dphi = new double[len + 1];
-        for (int i = 0; i < k; i++) {
-            double s = ages[i];
-            if (!(s > 0) || !(s < X)) {
-                return Double.NEGATIVE_INFINITY;
-            }
-            double d = Math.exp(logD(s, X, lambda, c1, c2));
-            double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
-            if (!Double.isFinite(w)) {
-                return Double.NEGATIVE_INFINITY;      // q(s) overflows: an age far beyond any data
-            }
-            // (y' + d) (a + w d + w y') = e0 + e1 y' + e2 y'^2
-            double e0 = d * (a + w * d), e1 = a + 2 * w * d, e2 = w;
-            int top = len - i;        // phi has coefficients 0..top; keep 0..top-1 after the step
-            for (int j = 0; j < top; j++) {
-                dphi[j] = (j + 1) * phi[j + 1];
-            }
-            double mx = 0;
-            for (int j = 0; j < top; j++) {
-                double v = e0 * dphi[j];
-                if (j >= 1) v += e1 * dphi[j - 1];
-                if (j >= 2) v += e2 * dphi[j - 2];
-                phi[j] = v;
-                mx = Math.max(mx, v);
-            }
-            phi[top] = 0;
-            if (!(mx > 0)) {
-                return Double.NEGATIVE_INFINITY;
-            }
-            for (int j = 0; j < top; j++) {
-                phi[j] /= mx;
-            }
-            logScale += Math.log(mx);
-        }
-        if (!(phi[e] > 0)) {
+        return finish(logCoefByRatios(m, ages, lambda, mu, psi, rho, r, X, e, c1, c2), e, X, lambda, c1, c2);
+    }
+
+    /** The factor of the mode on the Taylor coefficient of order e of &#934;_k about u_X. */
+    private static double finish(double logCoef, int e, double X, double lambda, double c1, double c2) {
+        if (!(logCoef > Double.NEGATIVE_INFINITY)) {
             return Double.NEGATIVE_INFINITY;
         }
-        double logCoef = Math.log(phi[e]) + logScale;
         if (e == 0) {
             return logCoef - Math.log(lambda);                                   // Phi_k(u_inf) / lambda
         } else if (e == 1) {
             return logCoef - logQ(X, c1, c2);                                    // g(T) Phi_k'(u_T)
         }
         return Math.log(2 * lambda) + logCoef - 2 * logQ(X, c1, c2);              // lambda g(R)^2 Phi_k''(u_R)
+    }
+
+    /**
+     * The recursion on the ratios r_j = a_(j+1) / a_j of the Taylor coefficients a_j of &#934;_i about u_X, with the
+     * log of a_0. The coefficients themselves span more than the range of a double once there are a few hundred
+     * fossils, and the smallest, a_0, is the one the value is read from; their ratios do not. With
+     * T_j = e0 (j + 1) r_j + e1 j + e2 (j - 1) / r_(j-1), the new coefficient of order j is a_j T_j, so
+     * r_j becomes r_j T_(j+1) / T_j and log a_0 gains log T_0. Every term is positive: nothing cancels, and
+     * there is one division for each coefficient.
+     *
+     * @param ages the fossil ages, sorted, each in (0, X)
+     * @return the log of the Taylor coefficient of order e of &#934;_k about u_X
+     */
+    static double logCoefByRatios(int m, double[] ages, double lambda, double mu, double psi, double rho, double r,
+                                  double X, int e, double c1, double c2) {
+        int k = ages.length;
+        int len = k + e;
+        double uX = Math.exp(logD(0, X, lambda, c1, c2));
+        int n = Math.min(len, m);                 // the coefficients of order 0..n are kept and positive
+        double[] rr = new double[len + 2], ss = new double[len + 2], T = new double[len + 2], U = new double[len + 2];
+        for (int j = 0; j < n; j++) {
+            rr[j] = (m - j) / ((j + 1) * uX);
+            ss[j] = 1 / rr[j];
+        }
+        double l0 = logFactorial(m - 1) + m * Math.log(4 * rho) + m * Math.log(uX);
+        double a = psi * (1 - r);
+        for (int i = 0; i < k; i++) {
+            double s = ages[i];
+            double d = Math.exp(logD(s, X, lambda, c1, c2));
+            double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            if (!(s > 0) || !(s < X) || !Double.isFinite(w)) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double e0 = d * (a + w * d), e1 = a + 2 * w * d, e2 = w;
+            int top = len - i;
+            int last = Math.min(top - 1, n);      // T_j for j = 0..last
+            T[0] = n >= 1 ? e0 * rr[0] : 0;
+            if (last >= 1) T[1] = (1 < n ? e0 * 2 * rr[1] : 0) + e1;
+            for (int j = 2; j <= last; j++) {
+                T[j] = (j < n ? e0 * (j + 1) * rr[j] : 0) + e1 * j + e2 * (j - 1) * ss[j - 1];
+            }
+            if (!(T[0] > 0)) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            for (int j = 0; j <= last; j++) U[j] = 1 / T[j];
+            l0 += Math.log(T[0]);
+            for (int j = 0; j < last; j++) {
+                rr[j] = rr[j] * T[j + 1] * U[j];
+                ss[j] = ss[j] * T[j] * U[j + 1];
+            }
+            int nn = last;
+            if (w > 0 && n + 1 <= top - 1) {        // the degree rises by one: the new top coefficient e2 n phi_n
+                rr[n] = e2 * n * U[n];
+                ss[n] = 1 / rr[n];
+                nn = n + 1;
+            }
+            n = nn;
+        }
+        if (e > n) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        for (int j = 0; j < e; j++) l0 += Math.log(rr[j]);
+        return l0;
+    }
+
+    /**
+     * The same recursion on the logarithms of the coefficients: every term is positive, so each new coefficient
+     * is a log-sum-exp of at most three, and nothing is lost whatever the range of the coefficients. Ten
+     * times the cost of {@link #logCoefByRatios}, which the tests check against it.
+     *
+     * @param ages the fossil ages, sorted, each in (0, X)
+     * @return the log of the Taylor coefficient of order e of &#934;_k about u_X
+     */
+    static double logCoefByLogs(int m, double[] ages, double lambda, double mu, double psi, double rho, double r,
+                                double X, int e, double c1, double c2) {
+        int k = ages.length;
+        int len = k + e;
+        double logUX = logD(0, X, lambda, c1, c2);
+        double[] l = new double[len + 2];
+        double[] nl = new double[len + 2];
+        Arrays.fill(l, Double.NEGATIVE_INFINITY);
+        double logK = logFactorial(m - 1) + m * Math.log(4 * rho);
+        for (int j = 0; j <= Math.min(len, m); j++) {
+            l[j] = logK + logBinomial(m, j) + (m - j) * logUX;
+        }
+        double[] logN = new double[len + 2];
+        for (int j = 1; j < logN.length; j++) {
+            logN[j] = Math.log(j);
+        }
+        double a = psi * (1 - r);
+        for (int i = 0; i < k; i++) {
+            double s = ages[i];
+            double d = Math.exp(logD(s, X, lambda, c1, c2));
+            double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            if (!(s > 0) || !(s < X) || !Double.isFinite(w)) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double le0 = Math.log(d * (a + w * d)), le1 = Math.log(a + 2 * w * d), le2 = Math.log(w);
+            int top = len - i;        // l has the orders 0..top; keep 0..top-1
+            for (int j = 0; j < top; j++) {
+                double t0 = le0 + logN[j + 1] + l[j + 1];
+                double t1 = j >= 1 ? le1 + logN[j] + l[j] : Double.NEGATIVE_INFINITY;
+                double t2 = j >= 2 ? le2 + logN[j - 1] + l[j - 1] : Double.NEGATIVE_INFINITY;
+                double mx = Math.max(t0, Math.max(t1, t2));
+                nl[j] = mx > Double.NEGATIVE_INFINITY
+                        ? mx + Math.log(Math.exp(t0 - mx) + Math.exp(t1 - mx) + Math.exp(t2 - mx))
+                        : Double.NEGATIVE_INFINITY;
+            }
+            nl[top] = Double.NEGATIVE_INFINITY;
+            double[] tmp = l;
+            l = nl;
+            nl = tmp;
+        }
+        return l[e];
     }
 
     /** log(u_inf - u(s)) = log(lambda &#8747;_s^&#8734; g). */
