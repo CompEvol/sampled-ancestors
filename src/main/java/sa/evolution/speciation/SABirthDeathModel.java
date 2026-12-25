@@ -93,7 +93,7 @@ public class SABirthDeathModel extends TreeDistribution {
             "Without origin, expectedN and conditionOnRoot, and with conditionOnRhoSampling, the origin is " +
             "integrated out under the improper uniform prior on (0, infinity): the density is that of the tree " +
             "given the number of samples and at least one sample at the present (requires rho > 0)."
-            + " The density integrates to one over the trees the sampler visits (labelled, every internal node including the fake nodes of sampled ancestors oriented).", false);
+            + " The density integrates to one over labelled trees, a tree counted once whichever of its children is stored on the left: the trees the tree operators sample.", false);
 
     public Input<Boolean> conditionOnExtantCountInput = new Input<>("conditionOnExtantCount", "the tree " +
             "likelihood is conditioned on the number of extant samples (leaves at the present that are not sampled " +
@@ -114,7 +114,7 @@ public class SABirthDeathModel extends TreeDistribution {
             "prior on (0, infinity); with conditionOnRoot the density is given the root age (a bifurcation with a " +
             "sample on each side); with origin or expectedN it is given the origin. Requires rho > 0 and the other " +
             "condition inputs false."
-            + " The density integrates to one over the trees the sampler visits (labelled, every internal node including the fake nodes of sampled ancestors oriented).", false);
+            + " The density integrates to one over labelled trees, a tree counted once whichever of its children is stored on the left: the trees the tree operators sample.", false);
 
     public Input<Boolean> conditionOnExtantAndFossilCountsInput = new Input<>("conditionOnExtantAndFossilCounts",
             "the tree likelihood is conditioned on the number of extant samples and the number of fossils; the fossil " +
@@ -123,7 +123,7 @@ public class SABirthDeathModel extends TreeDistribution {
             "conditionOnRoot, the origin is integrated out under the improper uniform prior on (0, infinity); with " +
             "conditionOnRoot the density is given the root age (a bifurcation with a sample on each side); with " +
             "origin or expectedN it is given the origin. Requires rho > 0 and the other condition inputs false."
-            + " The density integrates to one over the trees the sampler visits (labelled, every internal node including the fake nodes of sampled ancestors oriented).", false);
+            + " The density integrates to one over labelled trees, a tree counted once whichever of its children is stored on the left: the trees the tree operators sample.", false);
 
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
@@ -707,19 +707,18 @@ public class SABirthDeathModel extends TreeDistribution {
     }
 
     /**
-     * The constant that makes the conditioned densities integrate to one over the space the sampler visits:
-     * labelled trees in which every one of the n - 1 internal nodes, the fake nodes of sampled ancestors
-     * included, has a left and a right child. Each unoriented tree is visited in 2^(n-1) orientations, so the
-     * conditioned densities, normalised over unoriented labelled trees, are divided by 2^(n-1). The density
-     * given the number of samples is also divided by n!, the number of labellings (which labels are extant,
-     * and their order). The density with no count conditioning is left unchanged.
+     * The constant that makes the conditioned densities integrate to one over the space the tree operators
+     * sample: labelled unoriented trees. A tree is stored with a left and a right child at each of its n - 1
+     * internal nodes, the fake nodes of sampled ancestors included, but the operators do not make its 2^(n-1)
+     * stored forms equally frequent: sampling the prior alone, the topologies and the numbers of sampled
+     * ancestors have the frequencies of the density on unoriented trees. So there is no factor for
+     * orientations. The densities conditioned on the taxa are normalised over unoriented labelled trees as
+     * they stand; the density given the number of samples is divided by n!, the number of labellings (which
+     * labels are extant, and their order). The density with no count conditioning is left unchanged.
      */
     protected double logSampledSpaceConstant(int n) {
-        if (fossilAges || fossilCount) {
-            return (n - 1) * Math.log(2);
-        }
         if (conditionOnSampleCountInput.get()) {
-            return logFactorial(n) + (n - 1) * Math.log(2);
+            return logFactorial(n);
         }
         return 0;
     }

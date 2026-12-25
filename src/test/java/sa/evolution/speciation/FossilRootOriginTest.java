@@ -68,30 +68,30 @@ public class FossilRootOriginTest {
 
     @Test
     public void testFossilAgesRoot() throws Exception {
-        assertEquals(1.0, orientations(3) * rootTwoExtantOneFossil(AGES, 0.6, 1.5, 4000), 1e-6);
-        assertEquals(1.0, orientations(2) * density("(E:1.5,F:0.9);", AGES, Mode.ROOT, 0), 1e-12);
-        assertEquals(1.0, orientations(2) * density("(E1:1.5,E2:1.5);", AGES, Mode.ROOT, 0), 1e-12);
+        assertEquals(1.0, rootTwoExtantOneFossil(AGES, 0.6, 1.5, 4000), 1e-6);
+        assertEquals(1.0, density("(E:1.5,F:0.9);", AGES, Mode.ROOT, 0), 1e-12);
+        assertEquals(1.0, density("(E1:1.5,E2:1.5);", AGES, Mode.ROOT, 0), 1e-12);
     }
 
     @Test
     public void testFossilAgesOrigin() throws Exception {
-        assertEquals(1.0, orientations(2) * originOneExtantOneFossil(AGES, 0.6, 2.0, 4000), 1e-6);
-        assertEquals(1.0, orientations(2) * range(h -> density("(E1:" + h + ",E2:" + h + ");", AGES, Mode.ORIGIN, 2.0), 0, 2.0, 4000), 1e-6);
+        assertEquals(1.0, originOneExtantOneFossil(AGES, 0.6, 2.0, 4000), 1e-6);
+        assertEquals(1.0, range(h -> density("(E1:" + h + ",E2:" + h + ");", AGES, Mode.ORIGIN, 2.0), 0, 2.0, 4000), 1e-6);
     }
 
     @Test
     public void testCountsRoot() throws Exception {
         double R = 1.5;
-        assertEquals(1.0, orientations(2) * range(s -> density("(E:" + R + ",F:" + (R - s) + ");", COUNTS, Mode.ROOT, 0), 0, R, 4000), 1e-6);
-        assertEquals(1.0, orientations(2) * density("(E1:1.5,E2:1.5);", COUNTS, Mode.ROOT, 0), 1e-12);
-        assertEquals(1.0, orientations(3) * range(s -> rootTwoExtantOneFossil(COUNTS, s, R, 300), 0, R, 300), 1e-4);
+        assertEquals(1.0, range(s -> density("(E:" + R + ",F:" + (R - s) + ");", COUNTS, Mode.ROOT, 0), 0, R, 4000), 1e-6);
+        assertEquals(1.0, density("(E1:1.5,E2:1.5);", COUNTS, Mode.ROOT, 0), 1e-12);
+        assertEquals(1.0, range(s -> rootTwoExtantOneFossil(COUNTS, s, R, 300), 0, R, 300), 1e-4);
     }
 
     @Test
     public void testCountsOrigin() throws Exception {
         double T = 2.0;
-        assertEquals(1.0, orientations(2) * range(s -> originOneExtantOneFossil(COUNTS, s, T, 300), 0, T, 300), 1e-4);
-        assertEquals(1.0, orientations(2) * range(h -> density("(E1:" + h + ",E2:" + h + ");", COUNTS, Mode.ORIGIN, T), 0, T, 4000), 1e-6);
+        assertEquals(1.0, range(s -> originOneExtantOneFossil(COUNTS, s, T, 300), 0, T, 300), 1e-4);
+        assertEquals(1.0, range(h -> density("(E1:" + h + ",E2:" + h + ");", COUNTS, Mode.ORIGIN, T), 0, T, 4000), 1e-6);
     }
 
     /** References: the prototype, checked against the backward equations of (fossils, extant samples). */
@@ -152,13 +152,5 @@ public class FossilRootOriginTest {
         long t2 = System.nanoTime();
         System.out.println("root forms, 1000 fossils, 200 extant: counts " + (t1 - t0) / 1e8 + " ms, ages " + (t2 - t1) / 1e8 + " ms");
         assertEquals(true, Double.isFinite(z));
-    }
-
-    /**
-     * The number of orientations in which the sampler visits a tree with n samples: each of its n - 1 internal
-     * nodes, the fake node of a sampled ancestor included, has a left and a right child.
-     */
-    static double orientations(int n) {
-        return Math.pow(2, n - 1);
     }
 }
