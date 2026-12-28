@@ -255,22 +255,58 @@ public class SABirthDeathModel extends TreeDistribution {
 		return null;
 	}
 
+    /**
+     * c1 c2 = lambda (2 rho - 1) + mu + psi. The functions below are written in c1 and this product, and not
+     * in c2, which is infinite at c1 = 0: with no sampling through time and the death rate equal to the birth
+     * rate. Near that point c2 is large and the forms in c2 lose every digit to cancellation.
+     */
+    static double c1c2(double lambda, double mu, double psi, double rho) {
+        return -(lambda - mu - 2 * lambda * rho - psi);
+    }
+
+    /** tanh(y) / y, which is 1 at y = 0. */
+    private static double tanhc(double y) {
+        return Math.abs(y) < 1e-4 ? 1 - y * y / 3 : Math.tanh(y) / y;
+    }
+
+    /** sinh(y) / y, which is 1 at y = 0. */
+    private static double sinhc(double y) {
+        return Math.abs(y) < 1e-4 ? 1 + y * y / 6 : Math.sinh(y) / y;
+    }
+
+    /**
+     * The probability that a lineage at age t leaves no sample,
+     * (lambda + mu + psi - 2 B'(t)/B(t)) / (2 lambda), with B(t) = 2 cosh(c1 t/2) + c1 c2 t sinhc(c1 t/2):
+     * the usual expression, finite at c1 = 0, where it is 1 - rho / (1 + lambda rho t).
+     */
+    static double p0(double t, double lambda, double mu, double psi, double rho, double c1) {
+        double a = c1c2(lambda, mu, psi, rho);
+        double y = c1 * t / 2;
+        return (lambda + mu + psi - 2 * (c1 * Math.tanh(y) + a) / (2 + a * t * tanhc(y))) / (2 * lambda);
+    }
+
+    /** q(t) = B(t)^2, the usual expression, finite at c1 = 0, where it is 4 (1 + lambda rho t)^2. */
+    static double q(double t, double lambda, double mu, double psi, double rho, double c1) {
+        double a = c1c2(lambda, mu, psi, rho);
+        double y = c1 * t / 2;
+        double b = 2 * Math.cosh(y) + a * t * sinhc(y);
+        return b * b;
+    }
+
 	private double p0s(double t, double c1, double c2) {
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
-        return r + (1 - r) * p0;
+        return r + (1 - r) * p0(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_p0s(double t, double c1, double c2) {
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
-        return Math.log(r + (1 - r) * p0);
+        return Math.log(r + (1 - r) * p0(t, lambda, mu, psi, rho, c1));
     }
 
     protected double oneMinusP0(double t, double c1, double c2) {
-        return 1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
+        return 1 - p0(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_oneMinusP0(double t, double c1, double c2) {
-        return Math.log(1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda));
+        return Math.log(1 - p0(t, lambda, mu, psi, rho, c1));
     }
 
     protected double oneMinusP0Hat(double t, double c1, double c2) {
@@ -286,11 +322,11 @@ public class SABirthDeathModel extends TreeDistribution {
     }
 
     protected double q(double t, double c1, double c2) {
-        return Math.exp(c1 * t) * (1 + c2) * (1 + c2) + Math.exp(-c1 * t) * (1 - c2) * (1 - c2) + 2 * (1 - c2 * c2);
+        return q(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_q(double t, double c1, double c2) {
-        return Math.log(Math.exp(c1 * t) * (1 + c2) * (1 + c2) + Math.exp(-c1 * t) * (1 - c2) * (1 - c2) + 2 * (1 - c2 * c2));
+        return Math.log(q(t, lambda, mu, psi, rho, c1));
     }
 
     /**
