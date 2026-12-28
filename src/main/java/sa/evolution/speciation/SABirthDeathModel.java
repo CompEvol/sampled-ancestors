@@ -567,6 +567,11 @@ public class SABirthDeathModel extends TreeDistribution {
             }
         }
 
+        if (!fossilAges) {
+            // the density given the taxa and their ages is normalised over the labelled trees as it stands
+            logP -= logLabellings(tree.getLeafNodeCount());
+        }
+
         return logP;
     }
 
@@ -619,6 +624,21 @@ public class SABirthDeathModel extends TreeDistribution {
             }
         }
         return m;
+    }
+
+    /**
+     * log n!, the number of ways of naming n samples. The process gives a tree whose samples carry no names,
+     * and the product of the rates above, with the factor 2 for each branching, is its density with left and
+     * right not recorded. The names are assigned to the samples uniformly at random, so the density of the
+     * tree on named taxa is that product over n!: the density of a labelled tree, as the coalescent priors
+     * and the labelled Yule and birth-death priors are.
+     */
+    static double logLabellings(int n) {
+        double s = 0;
+        for (int i = 2; i <= n; i++) {
+            s += Math.log(i);
+        }
+        return s;
     }
 
     @Override

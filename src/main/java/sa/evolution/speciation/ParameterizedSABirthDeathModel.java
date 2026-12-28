@@ -175,6 +175,9 @@ public class ParameterizedSABirthDeathModel extends SpeciesTreeDistribution {
             }
         }
 
+        // the density of the tree on named taxa: see SABirthDeathModel.logLabellings
+        logPost -= SABirthDeathModel.logLabellings(tree.getLeafNodeCount());
+
         return logPost;
     }
 
