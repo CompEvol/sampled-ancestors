@@ -306,12 +306,22 @@ public class SABirthDeathModel extends TreeDistribution {
         return Math.log(1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda));
     }
 
+    /**
+     * The probability that a lineage at age t leaves a sample at the present. A sampling with removal ends
+     * the lineage, as a death does, so the number of extant samples is that of a birth-death process with the
+     * death rate mu + r psi: with d = lambda - mu - r psi,
+     * rho d / (lambda rho + (d - lambda rho) e^(-d t)), written so that it is finite at d = 0.
+     */
     protected double oneMinusP0Hat(double t, double c1, double c2) {
-        return rho*(lambda-mu)/(lambda*rho + (lambda*(1-rho) - mu)* Math.exp((mu-lambda) * t)) ;
+        double d = lambda - mu - r * psi;
+        double e = Math.exp(-d * t);
+        // (1 - e^(-d t)) / d, which is t at d = 0
+        double w = Math.abs(d * t) < 1e-8 ? t * (1 - d * t / 2) : -Math.expm1(-d * t) / d;
+        return rho / (lambda * rho * w + e);
     }
 
     protected double log_oneMinusP0Hat(double t, double c1, double c2) {
-        return Math.log(rho) + Math.log(lambda-mu)- Math.log(lambda*rho + (lambda*(1-rho) - mu)* Math.exp((mu-lambda) * t)) ;
+        return Math.log(oneMinusP0Hat(t, c1, c2));
     }
 
     protected double pS(double t) {
