@@ -13,9 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests of the fossilized birth-death density given the numbers of extant samples and fossils
- * (conditionOnExtantAndFossilCounts): the density of SABirthDeathModel, the origin integrated out, divided by
- * m! k! Z_{k,m}, integrates to one over all trees with those numbers, the fossil ages included.
+ * Tests of the fossilized birth-death density given the extant and the fossil taxa, the origin integrated out:
+ * the density of the tree given the taxa and their ages (SABirthDeathModel with conditionOnFossilAges) times the
+ * density of the fossil ages given the taxa (SABirthDeathTaxaModel) integrates to one over all trees on those
+ * taxa, the fossil ages included.
  */
 public class FossilCountNormaliserTest {
 
@@ -23,16 +24,21 @@ public class FossilCountNormaliserTest {
 
     private static double density(String newick, double r) throws Exception {
         Tree tree = new ZeroBranchSATreeParser(newick, false, true, 0);
-        SABirthDeathModel m = new SABirthDeathModel();
-        m.setInputValue("tree", tree);
-        m.setInputValue("conditionOnExtantAndFossilCounts", true);
-        m.setInputValue("removalProbability", new RealScalarParam<>(r, UnitInterval.INSTANCE));
-        m.setInputValue("rho", new RealScalarParam<>(RHO, UnitInterval.INSTANCE));
-        m.setInputValue("birthRate", new RealScalarParam<>(LAMBDA, PositiveReal.INSTANCE));
-        m.setInputValue("deathRate", new RealScalarParam<>(MU, NonNegativeReal.INSTANCE));
-        m.setInputValue("samplingRate", new RealScalarParam<>(PSI, NonNegativeReal.INSTANCE));
-        m.initAndValidate();
-        return Math.exp(m.calculateLogP());
+        double logP = 0;
+        for (SABirthDeathModel m : new SABirthDeathModel[]{new SABirthDeathModel(), new SABirthDeathTaxaModel()}) {
+            m.setInputValue("tree", tree);
+            if (!(m instanceof SABirthDeathTaxaModel)) {
+                m.setInputValue("conditionOnFossilAges", true);
+            }
+            m.setInputValue("removalProbability", new RealScalarParam<>(r, UnitInterval.INSTANCE));
+            m.setInputValue("rho", new RealScalarParam<>(RHO, UnitInterval.INSTANCE));
+            m.setInputValue("birthRate", new RealScalarParam<>(LAMBDA, PositiveReal.INSTANCE));
+            m.setInputValue("deathRate", new RealScalarParam<>(MU, NonNegativeReal.INSTANCE));
+            m.setInputValue("samplingRate", new RealScalarParam<>(PSI, NonNegativeReal.INSTANCE));
+            m.initAndValidate();
+            logP += m.calculateLogP();
+        }
+        return Math.exp(logP);
     }
 
     interface F { double at(double x) throws Exception; }
@@ -104,12 +110,16 @@ public class FossilCountNormaliserTest {
         }
     }
 
-    /** k = 0 reduces to the extant-only formula at psi = 0. */
+    /**
+     * With no fossil and no sampling through time it is the integral over the origin of the probability of m
+     * extant samples: 1/(lambda m) for lambda >= mu, else (lambda rho / (lambda rho + mu - lambda))^m / (lambda m).
+     */
     @Test
     public void testNoFossilsNoSampling() {
         for (int m = 1; m < 6; m++) {
-            assertEquals(ExtantCountNormaliser.logZ(m, 1.0, 0.4, 0.7), FossilCountNormaliser.logZ(0, m, 1.0, 0.4, 0.0, 0.7, 0.0), 1e-12);
-            assertEquals(ExtantCountNormaliser.logZ(m, 0.5, 0.9, 0.7), FossilCountNormaliser.logZ(0, m, 0.5, 0.9, 0.0, 0.7, 0.0), 1e-12);
+            assertEquals(-Math.log(1.0 * m), FossilCountNormaliser.logZ(0, m, 1.0, 0.4, 0.0, 0.7, 0.0), 1e-12);
+            assertEquals(m * Math.log(0.5 * 0.7 / (0.5 * 0.7 + 0.9 - 0.5)) - Math.log(0.5 * m),
+                    FossilCountNormaliser.logZ(0, m, 0.5, 0.9, 0.0, 0.7, 0.0), 1e-12);
         }
     }
 
@@ -124,23 +134,5 @@ public class FossilCountNormaliserTest {
         System.out.println("FossilCountNormaliser, 1000 fossils, 200 extant: " + ms + " ms");
         assertTrue(Double.isFinite(z));
         assertTrue(ms < 20, "took " + ms + " ms");
-    }
-
-    @Test
-    public void testValidation() throws Exception {
-        Tree tree = new ZeroBranchSATreeParser("((E1:1,F:0.5):1,E2:2);", false, true, 0);
-        for (String other : new String[]{"conditionOnSampling", "conditionOnRhoSampling",
-                "conditionOnExtantCount", "conditionOnSampleCount", "conditionOnFossilAges"}) {
-            SABirthDeathModel m = new SABirthDeathModel();
-            m.setInputValue("tree", tree);
-            m.setInputValue("conditionOnExtantAndFossilCounts", true);
-            m.setInputValue(other, true);
-            m.setInputValue("removalProbability", new RealScalarParam<>(0.0, UnitInterval.INSTANCE));
-            m.setInputValue("rho", new RealScalarParam<>(RHO, UnitInterval.INSTANCE));
-            m.setInputValue("birthRate", new RealScalarParam<>(LAMBDA, PositiveReal.INSTANCE));
-            m.setInputValue("deathRate", new RealScalarParam<>(MU, NonNegativeReal.INSTANCE));
-            m.setInputValue("samplingRate", new RealScalarParam<>(PSI, NonNegativeReal.INSTANCE));
-            assertThrows(IllegalArgumentException.class, m::initAndValidate, other);
-        }
     }
 }
