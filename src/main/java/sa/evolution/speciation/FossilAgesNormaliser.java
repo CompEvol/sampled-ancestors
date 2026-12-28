@@ -87,23 +87,23 @@ public final class FossilAgesNormaliser {
             return Double.NEGATIVE_INFINITY;
         }
         double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
-        double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
+        double c1c2 = SABirthDeathModel.c1c2(lambda, mu, psi, rho);
         double[] ages = fossilAges.clone();
         Arrays.sort(ages);
-        return finish(logCoefByRatios(m, ages, lambda, mu, psi, rho, r, X, e, c1, c2), e, X, lambda, c1, c2);
+        return finish(logCoefByRatios(m, ages, lambda, mu, psi, rho, r, X, e, c1, c1c2), e, X, lambda, c1, c1c2);
     }
 
     /** The factor of the mode on the Taylor coefficient of order e of &#934;_k about u_X. */
-    private static double finish(double logCoef, int e, double X, double lambda, double c1, double c2) {
+    private static double finish(double logCoef, int e, double X, double lambda, double c1, double c1c2) {
         if (!(logCoef > Double.NEGATIVE_INFINITY)) {
             return Double.NEGATIVE_INFINITY;
         }
         if (e == 0) {
             return logCoef - Math.log(lambda);                                   // Phi_k(u_inf) / lambda
         } else if (e == 1) {
-            return logCoef - logQ(X, c1, c2);                                    // g(T) Phi_k'(u_T)
+            return logCoef - logQ(X, c1, c1c2);                                    // g(T) Phi_k'(u_T)
         }
-        return Math.log(2 * lambda) + logCoef - 2 * logQ(X, c1, c2);              // lambda g(R)^2 Phi_k''(u_R)
+        return Math.log(2 * lambda) + logCoef - 2 * logQ(X, c1, c1c2);              // lambda g(R)^2 Phi_k''(u_R)
     }
 
     /**
@@ -118,10 +118,10 @@ public final class FossilAgesNormaliser {
      * @return the log of the Taylor coefficient of order e of &#934;_k about u_X
      */
     static double logCoefByRatios(int m, double[] ages, double lambda, double mu, double psi, double rho, double r,
-                                  double X, int e, double c1, double c2) {
+                                  double X, int e, double c1, double c1c2) {
         int k = ages.length;
         int len = k + e;
-        double uX = Math.exp(logD(0, X, lambda, c1, c2));
+        double uX = Math.exp(logD(0, X, lambda, c1, c1c2));
         int n = Math.min(len, m);                 // the coefficients of order 0..n are kept and positive
         double[] rr = new double[len + 2], ss = new double[len + 2], T = new double[len + 2], U = new double[len + 2];
         for (int j = 0; j < n; j++) {
@@ -132,8 +132,8 @@ public final class FossilAgesNormaliser {
         double a = psi * (1 - r);
         for (int i = 0; i < k; i++) {
             double s = ages[i];
-            double d = Math.exp(logD(s, X, lambda, c1, c2));
-            double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            double d = Math.exp(logD(s, X, lambda, c1, c1c2));
+            double w = Math.exp(Math.log(psi) + logQ(s, c1, c1c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c1c2);
             if (!(s > 0) || !(s < X) || !Double.isFinite(w)) {
                 return Double.NEGATIVE_INFINITY;
             }
@@ -178,10 +178,10 @@ public final class FossilAgesNormaliser {
      * @return the log of the Taylor coefficient of order e of &#934;_k about u_X
      */
     static double logCoefByLogs(int m, double[] ages, double lambda, double mu, double psi, double rho, double r,
-                                double X, int e, double c1, double c2) {
+                                double X, int e, double c1, double c1c2) {
         int k = ages.length;
         int len = k + e;
-        double logUX = logD(0, X, lambda, c1, c2);
+        double logUX = logD(0, X, lambda, c1, c1c2);
         double[] l = new double[len + 2];
         double[] nl = new double[len + 2];
         Arrays.fill(l, Double.NEGATIVE_INFINITY);
@@ -196,8 +196,8 @@ public final class FossilAgesNormaliser {
         double a = psi * (1 - r);
         for (int i = 0; i < k; i++) {
             double s = ages[i];
-            double d = Math.exp(logD(s, X, lambda, c1, c2));
-            double w = Math.exp(Math.log(psi) + logQ(s, c1, c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            double d = Math.exp(logD(s, X, lambda, c1, c1c2));
+            double w = Math.exp(Math.log(psi) + logQ(s, c1, c1c2)) * p0s(s, lambda, mu, psi, rho, r, c1, c1c2);
             if (!(s > 0) || !(s < X) || !Double.isFinite(w)) {
                 return Double.NEGATIVE_INFINITY;
             }
@@ -221,29 +221,42 @@ public final class FossilAgesNormaliser {
     }
 
     /** log(u_inf - u(s)) = log(lambda &#8747;_s^&#8734; g). */
-    static double logD(double s, double lambda, double c1, double c2) {
-        return logD(s, Double.POSITIVE_INFINITY, lambda, c1, c2);
+    static double logD(double s, double lambda, double c1, double c1c2) {
+        return logD(s, Double.POSITIVE_INFINITY, lambda, c1, c1c2);
     }
 
-    /** log(u_X - u(s)) = log(lambda &#8747;_s^X g), s &lt; X &lt;= infinity. */
-    static double logD(double s, double X, double lambda, double c1, double c2) {
-        double v = Math.log(lambda) - Math.log(c1) - c1 * s - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * s));
+    /**
+     * log(u_X - u(s)) = log(lambda &#8747;_s^X g), s &lt; X &lt;= infinity: with B as in {@link #logB},
+     * lambda (X - s) sinhc(c1 (X - s)/2) / (B(s) B(X)), and lambda e^(-c1 s/2) / ((c1 + c1 c2) B(s)) at X infinite.
+     */
+    static double logD(double s, double X, double lambda, double c1, double c1c2) {
         if (Double.isInfinite(X)) {
-            return v - Math.log(1 + c2);
+            return Math.log(lambda) - c1 * s / 2 - Math.log(c1 + c1c2) - logB(s, c1, c1c2);
         }
-        return v + Math.log(-Math.expm1(-c1 * (X - s))) - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * X));
+        double z = c1 * (X - s) / 2;
+        double logSinhc = z < 1e-4 ? z * z / 6 : z + Math.log(-Math.expm1(-2 * z) / (2 * z));
+        return Math.log(lambda) + Math.log(X - s) + logSinhc - logB(s, c1, c1c2) - logB(X, c1, c1c2);
     }
 
-    /** log q(s), q = 1/g = (e^(c1 s/2) (1 + c2) + e^(-c1 s/2) (1 - c2))^2. */
-    static double logQ(double s, double c1, double c2) {
-        return c1 * s + 2 * Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * s));
+    /**
+     * log B(s), B(s) = e^(c1 s/2) (1 + c2) + e^(-c1 s/2) (1 - c2) = 2 cosh(c1 s/2) + c1 c2 s sinhc(c1 s/2): written
+     * in c1 and the product c1 c2, which is finite at c1 = 0 (no sampling through time, the death rate equal to
+     * the birth rate), where c2 is not.
+     */
+    static double logB(double s, double c1, double c1c2) {
+        double y = c1 * s / 2;
+        double h = y < 1e-8 ? 1 : -Math.expm1(-2 * y) / (2 * y);
+        return y + Math.log(1 + Math.exp(-2 * y) + c1c2 * s * h);
+    }
+
+    /** log q(s), q = 1/g = B(s)^2. */
+    static double logQ(double s, double c1, double c1c2) {
+        return 2 * logB(s, c1, c1c2);
     }
 
     /** r + (1 - r) p0(s). */
-    static double p0s(double s, double lambda, double mu, double psi, double rho, double r, double c1, double c2) {
-        double e = Math.exp(-c1 * s);
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - e * (1 - c2)) / ((1 + c2) + e * (1 - c2))) / (2 * lambda);
-        return r + (1 - r) * p0;
+    static double p0s(double s, double lambda, double mu, double psi, double rho, double r, double c1, double c1c2) {
+        return r + (1 - r) * SABirthDeathModel.p0(s, lambda, mu, psi, rho, c1);
     }
 
     private static double logFactorial(int n) {

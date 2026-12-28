@@ -111,8 +111,8 @@ public class FossilAgesNormaliserTest {
     /** The state recursion directly: a_j(u) moved by Taylor shifts between the fossils, in plain u. */
     static double logZDirect(int m, double[] ages, double lambda, double mu, double psi, double rho, double r) {
         double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
-        double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
-        double uInf = Math.exp(FossilAgesNormaliser.logD(0, lambda, c1, c2));
+        double c1c2 = -(lambda - mu - 2 * lambda * rho - psi);
+        double uInf = Math.exp(FossilAgesNormaliser.logD(0, lambda, c1, c1c2));
         double[] sorted = ages.clone();
         java.util.Arrays.sort(sorted);
         int n = m + ages.length;
@@ -123,10 +123,10 @@ public class FossilAgesNormaliserTest {
         b[m] = fm * fm1 * Math.pow(4 * rho, m);
         double u = 0;
         for (double s : sorted) {
-            double us = uInf - Math.exp(FossilAgesNormaliser.logD(s, lambda, c1, c2));
+            double us = uInf - Math.exp(FossilAgesNormaliser.logD(s, lambda, c1, c1c2));
             b = shift(b, us - u);
             u = us;
-            double w = psi * Math.exp(FossilAgesNormaliser.logQ(s, c1, c2)) * FossilAgesNormaliser.p0s(s, lambda, mu, psi, rho, r, c1, c2);
+            double w = psi * Math.exp(FossilAgesNormaliser.logQ(s, c1, c1c2)) * FossilAgesNormaliser.p0s(s, lambda, mu, psi, rho, r, c1, c1c2);
             double[] nb = new double[b.length];
             for (int j = 1; j < b.length; j++) {
                 nb[j] = j * (psi * (1 - r) * b[j] + w * (j - 1) * b[j - 1]);
@@ -178,8 +178,8 @@ public class FossilAgesNormaliserTest {
         double[] ages = new double[1000];
         for (int i = 0; i < ages.length; i++) ages[i] = 5 * (0.001 + 0.998 * rng.nextDouble());
         double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
-        double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
-        double logQ = FossilAgesNormaliser.logQ(X, c1, c2);
+        double c1c2 = -(lambda - mu - 2 * lambda * rho - psi);
+        double logQ = FossilAgesNormaliser.logQ(X, c1, c1c2);
         // log Phi(u_inf), log Phi'(u_X), log Phi''(u_X) with 50 extant samples
         assertEquals(3787.0364209152613,
                 FossilAgesNormaliser.logZ(50, ages, lambda, mu, psi, rho, 0) + Math.log(lambda), 1e-8);
@@ -203,12 +203,12 @@ public class FossilAgesNormaliserTest {
             double X = e == 0 ? Double.POSITIVE_INFINITY : 3.5;
             if (e == 2 && m + k < 2) continue;
             double c1 = Math.sqrt((lambda - mu - psi) * (lambda - mu - psi) + 4 * lambda * psi);
-            double c2 = -(lambda - mu - 2 * lambda * rho - psi) / c1;
+            double c1c2 = -(lambda - mu - 2 * lambda * rho - psi);
             double a = FossilAgesNormaliser.logZ(m, ages, lambda, mu, psi, rho, r, X, e);
-            double l = FossilAgesNormaliser.logCoefByLogs(m, ages, lambda, mu, psi, rho, r, X, e, c1, c2);
+            double l = FossilAgesNormaliser.logCoefByLogs(m, ages, lambda, mu, psi, rho, r, X, e, c1, c1c2);
             double b = e == 0 ? l - Math.log(lambda)
-                    : e == 1 ? l - FossilAgesNormaliser.logQ(X, c1, c2)
-                    : Math.log(2 * lambda) + l - 2 * FossilAgesNormaliser.logQ(X, c1, c2);
+                    : e == 1 ? l - FossilAgesNormaliser.logQ(X, c1, c1c2)
+                    : Math.log(2 * lambda) + l - 2 * FossilAgesNormaliser.logQ(X, c1, c1c2);
             assertEquals(b, a, 1e-9 * Math.max(1, Math.abs(b)), "case " + t);
         }
     }

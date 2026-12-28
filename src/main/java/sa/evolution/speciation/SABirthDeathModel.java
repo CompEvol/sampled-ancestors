@@ -370,7 +370,8 @@ public class SABirthDeathModel extends TreeDistribution {
      * (PhyloLean: integral_bdsG_Ioi).
      */
     protected double log_qTail(double h, double c1, double c2) {
-        return -Math.log(c1) - Math.log(1 + c2) - c1 * h - Math.log((1 + c2) + (1 - c2) * Math.exp(-c1 * h));
+        // 1 / ((c1 + c1 c2) e^(c1 h/2) B(h)), with q = B^2: finite at c1 = 0
+        return -Math.log(c1 + c1c2(lambda, mu, psi, rho)) - c1 * h / 2 - Math.log(q(h, c1, c2)) / 2;
     }
 
     protected double q(double t, double c1, double c2) {

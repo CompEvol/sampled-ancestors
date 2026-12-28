@@ -100,23 +100,14 @@ public class SABirthDeathTaxaModelTest {
         }
     }
 
-    private static double logFactorial(int n) {
-        double s = 0;
-        for (int i = 2; i <= n; i++) {
-            s += Math.log(i);
-        }
-        return s;
-    }
-
     /**
      * The two together are the density of the tree and the taxa jointly, given a sample: the density with
-     * conditionOnSampling, over the n! ways of naming the taxa. With removal too.
+     * conditionOnSampling. With removal too.
      */
     @Test
     public void testProductIsJointDensity() throws Exception {
         String[] trees = {"((A:1.0,B:0.4):0.5,C:1.5);", "((A:0.6,B:0.0):0.9,C:1.5);",
                 "(((A:0.3,B:0.3):0.4,C:0.0):0.5,(D:0.5,E:0.0):0.2);", "(((A:0.5,B:0.3):0.4,C:0.9):0.6,D:0.7);"};
-        int[] n = {3, 3, 5, 4};
         double[][] rates = {{1.5, 0.5, 0.4, 0.7, 0}, {0.8, 1.1, 0.6, 1.0, 0}, {1.0, 0.7, 0.3, 0.5, 0.3}, {2.0, 0.1, 0.05, 1.0, 0.6}};
         for (int i = 0; i < trees.length; i++) {
             for (double[] v : rates) {
@@ -125,26 +116,36 @@ public class SABirthDeathTaxaModelTest {
                             "conditionOnSampling").calculateLogP();
                     double product = prior(trees[i], v[0], v[1], v[2], v[3], v[4], mode)
                             + taxa(trees[i], v[0], v[1], v[2], v[3], v[4], mode);
-                    assertEquals(joint - logFactorial(n[i]), product, 1e-10, trees[i] + " mode " + mode);
+                    assertEquals(joint, product, 1e-10, trees[i] + " mode " + mode);
                 }
             }
         }
     }
 
-    /** With no sampling through time the law is of the number of taxa: the birth-death case. */
+    /**
+     * With no sampling through time the law is of the number of taxa, and the tree prior is the birth-death prior
+     * given the origin, or the root age, and the number of taxa: here at the death rate equal to the birth rate.
+     */
     @Test
     public void testNoSamplingThroughTime() throws Exception {
-        // newick, lambda, mu, rho, origin (or 0: given the root age), log probability of the number of taxa
+        // newick, lambda = mu, rho, origin (or 0: given the root age), log density of the tree given the taxa,
+        // log probability of the number of taxa
         Object[][] cases = {
-                {"((A:1.0,B:1.0):0.5,C:1.5);", 1.5, 1.5, 1.0, 2.25, -1.9949289107797465},
-                {"((A:1.0,B:1.0):0.5,C:1.5);", 1.0, 1.0, 0.5, 0.0, -1.2733822556981034},
-                {"((A:0.3,B:0.3):0.9,(C:0.7,D:0.7):0.5);", 1.0, 1.0, 0.5, 0.0, -1.8030534758468142},
-                {"(A:0.8,B:0.8);", 1.0, 1.0, 0.5, 1.2000000000000002, -1.450832882257462}};
+                {"((A:1.0,B:1.0):0.5,C:1.5);", 1.5, 1.0, 2.25, -3.2654039573532687, -1.9949289107797465},
+                {"((A:1.0,B:1.0):0.5,C:1.5);", 1.0, 0.5, 0.0, -1.7553918250571803, -1.2733822556981034},
+                {"((A:0.3,B:0.3):0.9,(C:0.7,D:0.7):0.5);", 1.0, 0.5, 0.0, -2.5015935020836513, -1.8030534758468142},
+                {"(((A:0.2,B:0.2):0.3,C:0.5):0.6,(D:0.4,E:0.4):0.7);", 1.5, 1.0, 1.6500000000000001, -3.5687128994187614, -2.6030108110011625},
+                {"(A:0.8,B:0.8);", 1.0, 0.5, 1.2000000000000002, -0.3852624007906449, -1.450832882257462}};
         for (Object[] c : cases) {
-            double rate = (double) c[1];
-            // beside the death rate equal to the birth rate, where the functions of the model are not finite
-            assertEquals((double) c[5], taxa((String) c[0], rate, (double) c[2] + 1e-7, 0, (double) c[3], 0, (double) c[4]), 1e-5);
+            String newick = (String) c[0];
+            double rate = (double) c[1], rho = (double) c[2], mode = (double) c[3];
+            assertEquals((double) c[4], prior(newick, rate, rate, 0, rho, 0, mode), 1e-10, newick);
+            assertEquals((double) c[5], taxa(newick, rate, rate, 0, rho, 0, mode), 1e-10, newick);
+            assertEquals((double) c[5], taxa(newick, rate, rate + 1e-8, 0, rho, 0, mode), 1e-6, newick);
         }
+        // the origin integrated out: there is no fossil age, and the law of the ages is trivial
+        assertEquals(0.0, taxa("((A:1.0,B:1.0):0.5,C:1.5);", 1.5, 0.5, 0, 0.7, 0, -1), 1e-12);
+        assertEquals(0.0, taxa("((A:1.0,B:1.0):0.5,C:1.5);", 1.0, 1.0, 0, 0.5, 0, -1), 1e-12);
     }
 
     /** Given the root age the root is a branching: a sampled ancestor there has no density. */
