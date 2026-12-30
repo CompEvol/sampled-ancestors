@@ -37,6 +37,7 @@ open module sampled.ancestors {
         sa.evolution.speciation.ProbabilitySA,
         sa.evolution.speciation.RateParameterization,
         sa.evolution.speciation.SABirthDeathModel,
+        sa.evolution.speciation.SABirthDeathTaxaModel,
         sa.evolution.tree.AncestryConstraint,
         sa.evolution.tree.CladeConstraint,
         sa.evolution.tree.OffsetLogger,

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests of the law of the taxa (SABirthDeathTaxaModel) and of its product with the density of the tree given the
@@ -160,5 +161,17 @@ public class SABirthDeathTaxaModelTest {
             assertThrows(IllegalArgumentException.class, () -> model(new SABirthDeathTaxaModel(),
                     "((A:1.0,B:0.4):0.5,C:1.5);", 1.5, 0.5, 0.4, 0.7, 0, 2.5, flag), flag);
         }
+    }
+
+    /** The class is listed as a BEAST service, in version.xml and in module-info, so that an XML can name it. */
+    @Test
+    public void testIsRegisteredAsAService() throws Exception {
+        String name = SABirthDeathTaxaModel.class.getName();
+        // surefire runs in target/test-classes: the project root is the property the pom sets
+        java.nio.file.Path basedir = java.nio.file.Path.of(System.getProperty("sa.basedir", System.getProperty("user.dir")));
+        String version = java.nio.file.Files.readString(basedir.resolve("version.xml"));
+        assertTrue(version.contains("<provider classname=\"" + name + "\"/>"), "version.xml lists " + name);
+        String module = java.nio.file.Files.readString(basedir.resolve("src/main/java/module-info.java"));
+        assertTrue(module.contains(name + ","), "module-info provides " + name);
     }
 }

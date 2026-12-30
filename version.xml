@@ -43,6 +43,7 @@
         <provider classname="sa.evolution.speciation.ProbabilitySA"/>
         <provider classname="sa.evolution.speciation.RateParameterization"/>
         <provider classname="sa.evolution.speciation.SABirthDeathModel"/>
+        <provider classname="sa.evolution.speciation.SABirthDeathTaxaModel"/>
         <provider classname="sa.evolution.tree.AncestryConstraint"/>
         <provider classname="sa.evolution.tree.CladeConstraint"/>
         <provider classname="sa.evolution.tree.OffsetLogger"/>
