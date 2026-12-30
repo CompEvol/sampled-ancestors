@@ -34,6 +34,7 @@
         <provider classname="sa.evolution.operators.SampledNodeDateRandomWalker"/>
         <provider classname="sa.evolution.operators.SAScaleOperator"/>
         <provider classname="sa.evolution.operators.SAUniform"/>
+        <provider classname="sa.evolution.operators.SAHeatBathSPR"/>
         <provider classname="sa.evolution.operators.SAWilsonBalding"/>
         <provider classname="sa.evolution.operators.TreeDimensionJump"/>
         <provider classname="sa.evolution.operators.WilsonBaldingWithRateCategories"/>

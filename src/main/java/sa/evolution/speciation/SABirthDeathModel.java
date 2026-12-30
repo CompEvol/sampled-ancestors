@@ -293,7 +293,7 @@ public class SABirthDeathModel extends TreeDistribution {
      * in c2, which is infinite at c1 = 0: with no sampling through time and the death rate equal to the birth
      * rate. Near that point c2 is large and the forms in c2 lose every digit to cancellation.
      */
-    static double c1c2(double lambda, double mu, double psi, double rho) {
+    public static double c1c2(double lambda, double mu, double psi, double rho) {
         return -(lambda - mu - 2 * lambda * rho - psi);
     }
 
@@ -312,14 +312,14 @@ public class SABirthDeathModel extends TreeDistribution {
      * (lambda + mu + psi - 2 B'(t)/B(t)) / (2 lambda), with B(t) = 2 cosh(c1 t/2) + c1 c2 t sinhc(c1 t/2):
      * the usual expression, finite at c1 = 0, where it is 1 - rho / (1 + lambda rho t).
      */
-    static double p0(double t, double lambda, double mu, double psi, double rho, double c1) {
+    public static double p0(double t, double lambda, double mu, double psi, double rho, double c1) {
         double a = c1c2(lambda, mu, psi, rho);
         double y = c1 * t / 2;
         return (lambda + mu + psi - 2 * (c1 * Math.tanh(y) + a) / (2 + a * t * tanhc(y))) / (2 * lambda);
     }
 
     /** q(t) = B(t)^2, the usual expression, finite at c1 = 0, where it is 4 (1 + lambda rho t)^2. */
-    static double q(double t, double lambda, double mu, double psi, double rho, double c1) {
+    public static double q(double t, double lambda, double mu, double psi, double rho, double c1) {
         double a = c1c2(lambda, mu, psi, rho);
         double y = c1 * t / 2;
         double b = 2 * Math.cosh(y) + a * t * sinhc(y);
@@ -422,6 +422,15 @@ public class SABirthDeathModel extends TreeDistribution {
         lambda = d/(1-r_turnover);
         mu = r_turnover*lambda;
         psi = mu*s/(1-s);
+    }
+
+    /**
+     * The current rates, for an operator that draws from this prior: lambda, mu, psi, rho, the removal probability
+     * and the origin, which is infinite if the model has none.
+     */
+    public double[] currentRates() {
+        updateParameters();
+        return new double[]{lambda, mu, psi, rho, r, origin};
     }
 
     protected void updateParameters() {

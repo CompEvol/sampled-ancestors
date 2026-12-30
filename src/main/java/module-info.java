@@ -28,6 +28,7 @@ open module sampled.ancestors {
         sa.evolution.operators.SampledNodeDateRandomWalker,
         sa.evolution.operators.SAScaleOperator,
         sa.evolution.operators.SAUniform,
+        sa.evolution.operators.SAHeatBathSPR,
         sa.evolution.operators.SAWilsonBalding,
         sa.evolution.operators.TreeDimensionJump,
         sa.evolution.operators.WilsonBaldingWithRateCategories,
