@@ -2,11 +2,15 @@ package sa.evolution.operators;
 
 import beast.base.core.Description;
 import beast.base.core.Input;
+import beast.base.evolution.alignment.Alignment;
 import beast.base.evolution.operator.TreeOperator;
 import beast.base.evolution.tree.Node;
 import beast.base.evolution.tree.Tree;
 import beast.base.util.Randomizer;
 import sa.evolution.speciation.SABirthDeathModel;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Heat-bath subtree prune and regraft for a sampled-ancestor tree under the fossilized birth-death prior.
@@ -33,6 +37,20 @@ import sa.evolution.speciation.SABirthDeathModel;
  * is accepted, and with data the acceptance probability is the ratio of the likelihoods. Without an origin,
  * or given the root age, the root is left where it is: a child of the root is not detached and nothing is
  * attached above the root.
+ * <p>
+ * With data the places are also weighted by parsimony: the mass of a place on the branch above a node of the
+ * rest of the tree is multiplied by exp(-power * c), c the number of changes that attaching the subtree there
+ * adds to the Fitch parsimony length (the same for the three kinds of place on a branch, parsimony not seeing
+ * the lengths of branches). The rest of the tree and the subtree are the same before and after the move, so
+ * the total of the weights is the same in both directions and the Hastings ratio gains the ratio of the two
+ * weights alone. A fossil that is not in an alignment has every state at its sites, and is placed by the prior.
+ * <p>
+ * With sameBranchShare the places on the branch the subtree is on now, the branch above its sibling in the rest
+ * of the tree, are proposed with that probability at most: where their mass is a greater share of the total it
+ * is scaled down to that share, so that fewer proposals put the subtree back where it was, however much of the
+ * mass that branch has. The scale depends on the rest of the tree and on which branch is the current one alone.
+ * From the new tree the current branch is another, so the totals of the two directions differ and the Hastings
+ * ratio carries their ratio.
  */
 @Description("Heat-bath subtree prune and regraft for sampled-ancestor trees under the fossilized birth-death " +
         "prior: detaches the subtree below a node chosen uniformly and attaches it again at a place drawn from " +
@@ -44,6 +62,25 @@ public class SAHeatBathSPR extends TreeOperator {
     public final Input<SABirthDeathModel> modelInput = new Input<>("model",
             "the fossilized birth-death prior of the tree, whose rates and origin the move draws from.",
             Input.Validate.REQUIRED);
+
+    public final Input<List<Alignment>> dataInput = new Input<>("data",
+            "alignments by which the places are weighted when power is positive: the mass of a place is multiplied " +
+            "by exp(-power * c), c the number of changes (Fitch parsimony) that attaching the subtree there adds. " +
+            "A taxon that is not in an alignment is placed by the prior as far as that alignment goes. Without " +
+            "data the place is drawn from the prior alone.", new ArrayList<>());
+
+    public final Input<Double> powerInput = new Input<>("power",
+            "with data: the weight of a place falls by the factor exp(-power) for each change that it adds " +
+            "(0: the prior alone).", 2.0);
+
+    public final Input<Double> sameBranchShareInput = new Input<>("sameBranchShare",
+            "the greatest probability, in [0, 1], with which a proposal is to the branch the subtree is attached to " +
+            "now: where the places on that branch have a greater share of the mass they are scaled down to it, so " +
+            "that fewer proposals return to the branch; the acceptance probability is corrected. At 1 the masses " +
+            "are as they are. Not given (default): 0.25 with data, 1 without.");
+
+    private FitchCosts fitch;
+    private double power, sameShare = Double.NaN;
 
     private double lambda, mu, psi, rho, r, c1, a, origin;
     private boolean fixedRoot;
@@ -62,6 +99,36 @@ public class SAHeatBathSPR extends TreeOperator {
         if (model.taxonInput.get() != null) {
             throw new IllegalArgumentException("SAHeatBathSPR: the model is the prior of one taxon, not of the tree.");
         }
+        power = powerInput.get();
+        if (!(power >= 0) || Double.isInfinite(power)) {
+            throw new IllegalArgumentException("SAHeatBathSPR: power must be a number of at least 0.");
+        }
+        fitch = power > 0 && !dataInput.get().isEmpty() ? new FitchCosts(treeInput.get(), dataInput.get()) : null;
+        // without data every proposal is accepted wherever it goes; with data most of the mass is where the
+        // subtree is, and a quarter of the proposals to that branch leaves the rest for the others
+        sameShare = sameBranchShareInput.get() != null ? sameBranchShareInput.get() : fitch != null ? 0.25 : 1;
+        if (!(sameShare >= 0 && sameShare <= 1)) {
+            throw new IllegalArgumentException("SAHeatBathSPR: sameBranchShare must be in [0, 1].");
+        }
+        if (sameShare == 1) sameShare = Double.NaN;
+    }
+
+    /** The move changes the tree only: the alignments and the parameters of the prior are read, never changed. */
+    @Override
+    public List<beast.base.inference.StateNode> listStateNodes() {
+        final List<beast.base.inference.StateNode> nodes = new ArrayList<>();
+        nodes.add(treeInput.get());
+        return nodes;
+    }
+
+    /**
+     * The scale on the mass of the current branch, whose places have the mass given out of the total: the one that
+     * makes their probability the share, and one where it is the share or less already.
+     */
+    private double sameScale(final double mass, final double total) {
+        final double others = total - mass;
+        if (!(mass > 0) || !(others > 0)) return 1;
+        return Math.min(1, sameShare * others / ((1 - sameShare) * mass));
     }
 
     /** u(t) = lambda &#8747;_0^t 1/q = lambda t tanhc(c1 t/2) / (4 + 2 a t tanhc(c1 t/2)), a = c1 c2. */
@@ -154,6 +221,16 @@ public class SAHeatBathSPR extends TreeOperator {
         markDetached(v);
         final double uh = u(h);
         final double onMass = oneFossil && ancestors ? Math.exp(Math.log(1 - r) - logTip(h)) : 0;
+        // the changes each place adds; the weights are relative to the place that adds fewest, so that place
+        // keeps its mass and none underflows
+        int fewest = 0;
+        if (fitch != null) {
+            fitch.compute(tree, v);
+            fewest = Integer.MAX_VALUE;
+            for (int i = 0; i < nodeCount; i++) {
+                if (!detached[i] && i != p.getNr()) fewest = Math.min(fewest, fitch.cost(i));
+            }
+        }
         double total = 0;
         for (int i = 0; i < nodeCount; i++) {
             branching[i] = 0;
@@ -181,9 +258,30 @@ public class SAHeatBathSPR extends TreeOperator {
                 below[i] = Math.exp(Math.log(1 - r) - logTip(lo));
             }
             if (lo < h && h < hi) on[i] = onMass;
+            if (fitch != null) {
+                final double weight = Math.exp(-power * (fitch.cost(i) - fewest));
+                branching[i] *= weight;
+                below[i] *= weight;
+                on[i] *= weight;
+            }
             total += branching[i] + below[i] + on[i];
         }
         if (!(total > 0) || Double.isInfinite(total)) return Double.NEGATIVE_INFINITY;
+
+        // fewer proposals to the branch it is on: the masses there are scaled for the draw, and the total
+        // without the scale is kept to give the total of the move back, in which the branch scaled is the one
+        // the subtree is put on
+        final int sNr = s.getNr();
+        final double plainTotal = total;
+        final boolean share = !Double.isNaN(sameShare);
+        if (share) {
+            final double sMass = branching[sNr] + below[sNr] + on[sNr], scale = sameScale(sMass, plainTotal);
+            branching[sNr] *= scale;
+            below[sNr] *= scale;
+            on[sNr] *= scale;
+            total = plainTotal - (1 - scale) * sMass;
+            if (!(total > 0)) return Double.NEGATIVE_INFINITY;
+        }
 
         // a place in proportion to its mass
         double pick = Randomizer.nextDouble() * total;
@@ -216,6 +314,14 @@ public class SAHeatBathSPR extends TreeOperator {
             }
         }
         if (j == null) return Double.NEGATIVE_INFINITY; // rounding at the end of the sum
+        double logSame = 0;
+        if (share && j != s) {
+            final int jNr = j.getNr();
+            final double jMass = branching[jNr] + below[jNr] + on[jNr];
+            final double back = plainTotal - (1 - sameScale(jMass, plainTotal)) * jMass;
+            if (!(back > 0)) return Double.NEGATIVE_INFINITY;
+            logSame = Math.log(total) - Math.log(back);
+        }
 
         final double newHeight;
         final double logNew;
@@ -254,6 +360,8 @@ public class SAHeatBathSPR extends TreeOperator {
             }
         }
         p.setHeight(newHeight);
-        return logOld - logNew;
+        // the place it was at is on the branch above its sibling, and the new one on the branch above j
+        final double logGuide = fitch == null ? 0 : power * (fitch.cost(j.getNr()) - fitch.cost(s.getNr()));
+        return logOld - logNew + logGuide + logSame;
     }
 }
