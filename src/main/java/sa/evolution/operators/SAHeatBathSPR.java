@@ -2,6 +2,7 @@ package sa.evolution.operators;
 
 import beast.base.core.Description;
 import beast.base.core.Input;
+import beast.base.core.Log;
 import beast.base.evolution.alignment.Alignment;
 import beast.base.evolution.operator.TreeOperator;
 import beast.base.evolution.tree.Node;
@@ -66,8 +67,8 @@ public class SAHeatBathSPR extends TreeOperator {
     public final Input<List<Alignment>> dataInput = new Input<>("data",
             "alignments by which the places are weighted when power is positive: the mass of a place is multiplied " +
             "by exp(-power * c), c the number of changes (Fitch parsimony) that attaching the subtree there adds. " +
-            "A taxon that is not in an alignment is placed by the prior as far as that alignment goes. Without " +
-            "data the place is drawn from the prior alone.", new ArrayList<>());
+            "A taxon that is not in an alignment is placed by the prior as far as that alignment goes. An alignment " +
+            "of fewer than 2 or more than 32 states is not used. Without data the place is drawn from the prior alone.", new ArrayList<>());
 
     public final Input<Double> powerInput = new Input<>("power",
             "with data: the weight of a place falls by the factor exp(-power) for each change that it adds " +
@@ -103,7 +104,16 @@ public class SAHeatBathSPR extends TreeOperator {
         if (!(power >= 0) || Double.isInfinite(power)) {
             throw new IllegalArgumentException("SAHeatBathSPR: power must be a number of at least 0.");
         }
-        fitch = power > 0 && !dataInput.get().isEmpty() ? new FitchCosts(treeInput.get(), dataInput.get()) : null;
+        // an alignment whose states cannot be packed (a codon alignment, integers without a bound) is left out,
+        // and with none left the places are drawn from the prior alone
+        final List<Alignment> scored = new ArrayList<>();
+        for (final Alignment alignment : dataInput.get()) {
+            final int count = alignment.getDataType().getStateCount();
+            if (count >= 2 && count <= 32) scored.add(alignment);
+            else Log.warning.println("SAHeatBathSPR: the alignment " + alignment.getID() + " has " + count
+                    + " states, and is not used for the parsimony weights, which need between 2 and 32.");
+        }
+        fitch = power > 0 && !scored.isEmpty() ? new FitchCosts(treeInput.get(), scored) : null;
         // without data every proposal is accepted wherever it goes; with data most of the mass is where the
         // subtree is, and a quarter of the proposals to that branch leaves the rest for the others
         sameShare = sameBranchShareInput.get() != null ? sameBranchShareInput.get() : fitch != null ? 0.25 : 1;

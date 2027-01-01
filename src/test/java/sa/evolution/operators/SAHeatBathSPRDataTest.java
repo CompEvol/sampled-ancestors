@@ -306,16 +306,65 @@ public class SAHeatBathSPRDataTest {
     }
 
     /** Without data, or at power 0, the operator is as it was. */
+    /** An alignment of characters drawn from the codes, the same at a site for taxa that are neighbours in TAXA. */
+    private static Alignment drawn(String codes, int length, long seed, Object... type) {
+        java.util.Random random = new java.util.Random(seed);
+        List<Sequence> list = new ArrayList<>();
+        char[] last = new char[length];
+        for (char taxon : TAXA.toCharArray()) {
+            for (int k = 0; k < length; k++) {
+                if (last[k] == 0 || random.nextDouble() < 0.4) last[k] = codes.charAt(random.nextInt(codes.length()));
+            }
+            list.add(new Sequence(String.valueOf(taxon), new String(last)));
+        }
+        List<Object> inputs = new ArrayList<>(List.of("sequence", list));
+        inputs.addAll(List.of(type));
+        Alignment alignment = new Alignment();
+        alignment.initByName(inputs.toArray());
+        return alignment;
+    }
+
+    @Test
+    public void withMorphologicalAndAminoAcidDataTheTreesUnderThePriorAreThoseWithoutData() throws Exception {
+        FitchCosts.check = true;
+        beast.base.evolution.datatype.StandardData standard = new beast.base.evolution.datatype.StandardData();
+        standard.initByName("nrOfStates", 4);
+        // characters of four states with missing values and gaps, and amino acids with their ambiguity codes
+        List<Alignment> data = List.of(drawn("0123?-", 40, 11, "userDataType", standard),
+                drawn("ARNDCQEGHILKMFPSTWYVX-?", 40, 12, "dataType", "aminoacid"));
+        assertEquals(4, data.get(0).getDataType().getStateCount());
+        assertEquals(20, data.get(1).getDataType().getStateCount());
+        Map<String, String>[] unused = two(sequences(3, 2), sequences(4, 2));
+        String[] absent = {"", ""};
+        int steps = 600000;
+        Randomizer.setSeed(171);
+        double[] plain = run(null, 0, 1, 3.0, false, steps, unused, absent);
+        Randomizer.setSeed(172);
+        double[] guided = run(data, 2.0, 0.25, 3.0, false, steps, unused, absent);
+        System.out.println("SAHeatBathSPR, morphological and amino acid data: " + java.util.Arrays.toString(guided));
+        assertTrue(guided[4] > 0.05 && guided[4] < 0.999, "share accepted: " + guided[4]);
+        assertEquals(plain[0], guided[0], 0.03, "the mean number of sampled ancestors");
+        for (int k = 1; k < 4; k++) assertEquals(plain[k], guided[k], 0.01, "the share of trees with a pair, " + k);
+    }
+
     @Test
     public void powerZeroIsThePriorAlone() throws Exception {
         Map<String, String> sequences = sequences(5, 40);
-        for (int variant = 0; variant < 2; variant++) {
+        // an alignment of integers has no bound on its states: it is left out, and the prior is alone
+        List<Sequence> integers = new ArrayList<>();
+        for (char taxon : TAXA.toCharArray()) integers.add(new Sequence(String.valueOf(taxon), "0,1," + (taxon % 3) + ",40"));
+        Alignment unbounded = new Alignment();
+        unbounded.initByName("sequence", integers, "dataType", "integer");
+        int count = unbounded.getDataType().getStateCount();
+        assertTrue(count < 2 || count > 32, "states " + count);
+        for (int variant = 0; variant < 3; variant++) {
             Randomizer.setSeed(150);
             Tree tree = new ZeroBranchSATreeParser(TREE, false, true, 0);
             SABirthDeathModel prior = model(tree, 3.0, false);
             SAHeatBathSPR operator = new SAHeatBathSPR();
             if (variant == 0) operator.initByName("tree", tree, "model", prior, "weight", 1.0);
-            else operator.initByName("tree", tree, "model", prior, "data", List.of(alignment(sequences, "")), "power", 0.0, "weight", 1.0);
+            else if (variant == 1) operator.initByName("tree", tree, "model", prior, "data", List.of(alignment(sequences, "")), "power", 0.0, "weight", 1.0);
+            else operator.initByName("tree", tree, "model", prior, "data", List.of(unbounded), "weight", 1.0);
             State state = new State();
             state.initByName("stateNode", tree);
             state.initialise();

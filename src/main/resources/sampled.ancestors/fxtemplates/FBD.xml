@@ -44,7 +44,12 @@
 
     <!-- operators for sampled ancestor trees -->
     <operator id='LeafToSAFBD.t:$(n)' spec='sa.evolution.operators.LeafToSampledAncestorJump' weight="10" tree="@Tree.t:$(n)"/>
-    <operator id='SAWilsonBaldingFBD.t:$(n)' spec='sa.evolution.operators.SAWilsonBalding' weight="10" tree="@Tree.t:$(n)"/>
+    <!-- a subtree is pruned and put back at a place drawn from the tree prior. The first has the alignment of
+         the partition of the name of the tree (connected below, if there is one), by which the places are
+         weighted by parsimony; the second has the prior alone, and is in the place of SAWilsonBalding, so that
+         a place that parsimony weights down is still proposed -->
+    <operator id='SAHeatBathFBD.t:$(n)' spec='sa.evolution.operators.SAHeatBathSPR' weight="30" tree="@Tree.t:$(n)" model="@FBD.t:$(n)"/>
+    <operator id='SAHeatBathPriorFBD.t:$(n)' spec='sa.evolution.operators.SAHeatBathSPR' weight="10" tree="@Tree.t:$(n)" model="@FBD.t:$(n)"/>
     <operator id='SAWideFBD.t:$(n)' spec='sa.evolution.operators.SAExchange' isNarrow="false" weight="10" tree="@Tree.t:$(n)"/>
     <operator id='SANarrowFBD.t:$(n)' spec='sa.evolution.operators.SAExchange' weight="10" tree="@Tree.t:$(n)"/>
     <operator id='SAUniformOperatorFBD.t:$(n)' spec='sa.evolution.operators.SAUniform' weight="20" tree="@Tree.t:$(n)"/>
@@ -69,7 +74,9 @@
             <connect srcID='rhoScalerFBD.t:$(n)' targetID='mcmc' inputName='operator'     if='inposterior(FBD.t:$(n)) and rhoFBD.t:$(n)/estimate=true'/>
 
             <connect srcID='LeafToSAFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
-            <connect srcID='SAWilsonBaldingFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
+            <connect srcID='SAHeatBathFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
+            <connect srcID='$(n)' targetID='SAHeatBathFBD.t:$(n)' inputName='data' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
+            <connect srcID='SAHeatBathPriorFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
             <connect srcID='SAWideFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
             <connect srcID='SANarrowFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
             <connect srcID='SAUniformOperatorFBD.t:$(n)' targetID='mcmc' inputName='operator' if='inposterior(FBD.t:$(n)) and Tree.t:$(n)/estimate=true'/>
