@@ -68,12 +68,11 @@ public class ParameterizedSABirthDeathModel extends SpeciesTreeDistribution {
     }
 
     private double p0s(double t, double c1, double c2) {
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
-        return r + (1 - r) * p0;
+        return r + (1 - r) * SABirthDeathModel.p0(t, lambda, mu, psi, rho, c1);
     }
 
     private double oneMinusP0(double t, double c1, double c2) {
-        return 1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
+        return 1 - SABirthDeathModel.p0(t, lambda, mu, psi, rho, c1);
     }
 
     private double oneMinusP0Hat(double t, double c1, double c2) {
@@ -85,7 +84,7 @@ public class ParameterizedSABirthDeathModel extends SpeciesTreeDistribution {
     }
 
     private double q(double t, double c1, double c2) {
-        return Math.exp(c1 * t) * (1 + c2) * (1 + c2) + Math.exp(-c1 * t) * (1 - c2) * (1 - c2) + 2 * (1 - c2 * c2);
+        return SABirthDeathModel.q(t, lambda, mu, psi, rho, c1);
     }
 
     private void updateParameters() {
@@ -175,6 +174,9 @@ public class ParameterizedSABirthDeathModel extends SpeciesTreeDistribution {
                 }
             }
         }
+
+        // the density of the tree on named taxa: see SABirthDeathModel.logLabellings
+        logPost -= SABirthDeathModel.logLabellings(tree.getLeafNodeCount());
 
         return logPost;
     }

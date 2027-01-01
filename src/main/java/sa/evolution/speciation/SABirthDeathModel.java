@@ -86,6 +86,18 @@ public class SABirthDeathModel extends TreeDistribution {
     public Input<Boolean> conditionOnRootInput = new Input<>("conditionOnRoot", "the tree " +
             "likelihood is conditioned on the root height otherwise on the time of origin", false);
 
+    public Input<Boolean> conditionOnFossilAgesInput = new Input<>("conditionOnFossilAges", "the density is that of " +
+            "the tree given the taxa and their ages: the tree prior. The extant taxa, the fossil taxa and the age " +
+            "of every fossil are given; the topology, the branching times and which fossils are sampled ancestors " +
+            "are random, and the density integrates to one over them, on labelled trees, a tree counted once " +
+            "whichever of its children is stored on the left. The density does not include the probability of the " +
+            "taxa or of their ages: for that, add SABirthDeathTaxaModel, and the two together are the density of " +
+            "the tree and the taxa jointly. Do not sample the fossil ages under this density alone. Without " +
+            "origin, expectedN and conditionOnRoot, the origin is integrated out under the improper uniform " +
+            "prior on (0, infinity); with conditionOnRoot the density is given the root age (a branching with a " +
+            "sample on each side); with origin or expectedN it is given the origin. Requires rho > 0, an extant " +
+            "taxon, and conditionOnSampling and conditionOnRhoSampling false.", false);
+
     public Input<Taxon> taxonInput = new Input<>("taxon", "a name of the taxon for which to calculate the prior probability of" +
             "being sampled ancestor under the model", (Taxon) null);
 
@@ -105,6 +117,10 @@ public class SABirthDeathModel extends TreeDistribution {
 
     protected boolean transformT = false;
     protected boolean originSpecified;
+    /** conditionOnFossilAges without an origin or a root condition: the origin integrated out */
+    protected boolean originIntegrated;
+    /** conditionOnFossilAges */
+    protected boolean fossilAges;
 
     protected boolean lambdaExceedsMu = false;
     protected String taxonName;
@@ -121,8 +137,25 @@ public class SABirthDeathModel extends TreeDistribution {
         originSpecified = originInput.get() != null || expectedNInput.get() != null;
         transformT = expectedNInput.get() != null;
 
-        if (!originSpecified && !conditionOnRootInput.get()) {
-            throw new IllegalArgumentException("Specify one of (origin, expectedN) inputs or set conditionOnRoot input to \"true\"");
+        fossilAges = conditionOnFossilAgesInput.get();
+        originIntegrated = fossilAges && !originSpecified && !conditionOnRootInput.get();
+
+        if (fossilAges) {
+            if (conditionOnSamplingInput.get() || conditionOnRhoSamplingInput.get()) {
+                throw new IllegalArgumentException("conditionOnFossilAges replaces the other conditions: set " +
+                        "conditionOnSampling and conditionOnRhoSampling to false.");
+            }
+            if (rhoProbability.get() == null || !(rhoProbability.get().get() > 0)) {
+                throw new IllegalArgumentException("conditionOnFossilAges requires rho > 0.");
+            }
+            if (taxonInput.get() != null) {
+                throw new IllegalArgumentException("conditionOnFossilAges is not available with the taxon input.");
+            }
+        }
+
+        if (!originSpecified && !conditionOnRootInput.get() && !originIntegrated) {
+            throw new IllegalArgumentException("Specify one of (origin, expectedN) inputs, set conditionOnRoot input to \"true\", " +
+                    "or set conditionOnFossilAges to \"true\" to integrate the origin out");
         }
 
         if (originSpecified && conditionOnRootInput.get()) {
@@ -159,7 +192,7 @@ public class SABirthDeathModel extends TreeDistribution {
             throw new IllegalArgumentException("Initial value of origin (" + origin() + ") should be greater than initial root height (" +rootHeight + ")");
         }
 
-        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get()) {
+        if (conditionOnRootInput.get() && !conditionOnRhoSamplingInput.get() && !conditionOnSamplingInput.get() && !fossilAges) {
             throw new IllegalArgumentException("When conditioning on the root, we always assume that both sides of the initial bifurcation event are sampled. Please set either " +
                     "conditionOnSampling or conditionOnRhoSampling to true.");
         }
@@ -187,39 +220,11 @@ public class SABirthDeathModel extends TreeDistribution {
     			}
     		}
     	}
-        if (removalProbability.get() != null && removalProbability.get().get() < 1.0 || isSAAnalysis) {
-        	// this is a sampled ancestor analysis
-        	// check that there are no invalid operators in this analysis
-        	List<Operator> operators = getOperators(this);
-        	if (operators != null) {
-        		for (Operator op : operators) {
-        			boolean isOK = true;
-        			if (op.getClass().isAssignableFrom(TipDatesRandomWalker.class) || 
-                            (op.getClass().isAssignableFrom(SubtreeSlide.class) && ((SubtreeSlide)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(WilsonBalding.class) && ((WilsonBalding)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(Uniform.class) && ((Uniform)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(Exchange.class) && ((Exchange)op).treeInput.get() == treeInput.get())) {
-
-                                isOK = false;
-
-        			} else if (op.getClass().isAssignableFrom(ScaleOperator.class)) {
-        				// scale operators on Trees sho/home/rbou019/workspace/sampled-ancestors/dist/SA.v2.1.0.zipuld be replaced with SAScaleOperator
-        				for (StateNode o : op.listStateNodes()) {
-        					if (o == treeInput.get()) {
-        						isOK = false;
-        					}
-        				}
-        			}        		 	
-        			if (!isOK) {
-        				Log.err.println("ERROR: " + op.getClass().getSimpleName() + 
-        						" is not a valid operator for a sampled ancestor analysis.\n" + 
-        						"Either remove the operator (id=" + op.getID() + ") or fix the " +
-        					    "removal probability to 1.0 so this is not a sampled ancestor " +
-        					    "analysis any more. The current analysis is not valid.");
-        			}
-        		}
-        	}
-        }
+        // with a removal probability below one, or one that is sampled, the tree may have sampled ancestors
+        sampledAncestors = removalProbability.get() != null && removalProbability.get().get() < 1.0 || isSAAnalysis;
+        // the operators are found here when the analysis is already built (BEAUti), and otherwise when the
+        // density is first computed
+        checkOperators();
 
         if (taxonInput.get() != null) {
     	    if (SATaxonInput == null) {
@@ -241,6 +246,56 @@ public class SABirthDeathModel extends TreeDistribution {
         }
     }
 
+    private boolean sampledAncestors, operatorsChecked;
+
+    /**
+     * Refuses an analysis of trees with sampled ancestors that has an operator which is wrong for them: one that
+     * moves the age of a tip alone, which makes a sampled ancestor a tip with nothing that makes a tip a sampled
+     * ancestor, or an operator of trees without sampled ancestors on this tree. The chain of such an analysis
+     * does not have the posterior as its stationary law.
+     */
+    private void checkOperators() {
+        if (!sampledAncestors || operatorsChecked) {
+            return;
+        }
+        List<Operator> operators = getOperators(this);
+        if (operators == null) {
+            return;
+        }
+        operatorsChecked = true;
+        StringBuilder wrong = new StringBuilder();
+        for (Operator op : operators) {
+            boolean isOK = true;
+            if (op.getClass().isAssignableFrom(TipDatesRandomWalker.class) ||
+                    (op.getClass().isAssignableFrom(SubtreeSlide.class) && ((SubtreeSlide)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(WilsonBalding.class) && ((WilsonBalding)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(Uniform.class) && ((Uniform)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(Exchange.class) && ((Exchange)op).treeInput.get() == treeInput.get())) {
+                isOK = false;
+            } else if (op.getClass().isAssignableFrom(ScaleOperator.class)
+                    || op.getClass().getName().equals("beast.base.spec.evolution.operator.ScaleTreeOperator")) {
+                // an operator that scales this tree is to be SAScaleOperator
+                for (StateNode o : op.listStateNodes()) {
+                    if (o == treeInput.get()) {
+                        isOK = false;
+                    }
+                }
+            }
+            if (!isOK) {
+                wrong.append("\n  ").append(op.getClass().getSimpleName()).append(" (id=").append(op.getID()).append(")");
+            }
+        }
+        if (wrong.length() > 0) {
+            throw new IllegalArgumentException("The analysis has operators that are not valid for trees with sampled ancestors:"
+                    + wrong + "\nWith such an operator the chain does not sample the posterior. For the ages of tips, use "
+                    + "sa.evolution.operators.SampledNodeDateRandomWalker in place of TipDatesRandomWalker: in BEAUti, add the "
+                    + "prior on the tips as a 'Sampled Ancestors MRCA prior' and not as an 'MRCA prior' (in a script, "
+                    + "mrca NAME tipsonly kind='Sampled Ancestors MRCA prior'). For the tree, use the operators of the "
+                    + "package (SAScaleOperator, SAExchange, SAUniform, SAWilsonBalding, SAHeatBathSPR). If the tree has "
+                    + "no sampled ancestors, fix the removal probability to 1.");
+        }
+    }
+
     private List<Operator> getOperators(BEASTInterface o) {
     	for (BEASTInterface out : o.getOutputs()) {		
     		if (out instanceof MCMC) {
@@ -255,42 +310,98 @@ public class SABirthDeathModel extends TreeDistribution {
 		return null;
 	}
 
+    /**
+     * c1 c2 = lambda (2 rho - 1) + mu + psi. The functions below are written in c1 and this product, and not
+     * in c2, which is infinite at c1 = 0: with no sampling through time and the death rate equal to the birth
+     * rate. Near that point c2 is large and the forms in c2 lose every digit to cancellation.
+     */
+    public static double c1c2(double lambda, double mu, double psi, double rho) {
+        return -(lambda - mu - 2 * lambda * rho - psi);
+    }
+
+    /** tanh(y) / y, which is 1 at y = 0. */
+    private static double tanhc(double y) {
+        return Math.abs(y) < 1e-4 ? 1 - y * y / 3 : Math.tanh(y) / y;
+    }
+
+    /** sinh(y) / y, which is 1 at y = 0. */
+    private static double sinhc(double y) {
+        return Math.abs(y) < 1e-4 ? 1 + y * y / 6 : Math.sinh(y) / y;
+    }
+
+    /**
+     * The probability that a lineage at age t leaves no sample,
+     * (lambda + mu + psi - 2 B'(t)/B(t)) / (2 lambda), with B(t) = 2 cosh(c1 t/2) + c1 c2 t sinhc(c1 t/2):
+     * the usual expression, finite at c1 = 0, where it is 1 - rho / (1 + lambda rho t).
+     */
+    public static double p0(double t, double lambda, double mu, double psi, double rho, double c1) {
+        double a = c1c2(lambda, mu, psi, rho);
+        double y = c1 * t / 2;
+        return (lambda + mu + psi - 2 * (c1 * Math.tanh(y) + a) / (2 + a * t * tanhc(y))) / (2 * lambda);
+    }
+
+    /** q(t) = B(t)^2, the usual expression, finite at c1 = 0, where it is 4 (1 + lambda rho t)^2. */
+    public static double q(double t, double lambda, double mu, double psi, double rho, double c1) {
+        double a = c1c2(lambda, mu, psi, rho);
+        double y = c1 * t / 2;
+        double b = 2 * Math.cosh(y) + a * t * sinhc(y);
+        return b * b;
+    }
+
 	private double p0s(double t, double c1, double c2) {
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
-        return r + (1 - r) * p0;
+        return r + (1 - r) * p0(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_p0s(double t, double c1, double c2) {
-        double p0 = (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
-        return Math.log(r + (1 - r) * p0);
+        return Math.log(r + (1 - r) * p0(t, lambda, mu, psi, rho, c1));
     }
 
     protected double oneMinusP0(double t, double c1, double c2) {
-        return 1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda);
+        return 1 - p0(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_oneMinusP0(double t, double c1, double c2) {
-        return Math.log(1 - (lambda + mu + psi - c1 * ((1 + c2) - Math.exp(-c1 * t) * (1 - c2)) / ((1 + c2) + Math.exp(-c1 * t) * (1 - c2))) / (2 * lambda));
+        return Math.log(1 - p0(t, lambda, mu, psi, rho, c1));
     }
 
+    /**
+     * The probability that a lineage at age t leaves a sample at the present. A sampling with removal ends
+     * the lineage, as a death does, so the number of extant samples is that of a birth-death process with the
+     * death rate mu + r psi: with d = lambda - mu - r psi,
+     * rho d / (lambda rho + (d - lambda rho) e^(-d t)), written so that it is finite at d = 0.
+     */
     protected double oneMinusP0Hat(double t, double c1, double c2) {
-        return rho*(lambda-mu)/(lambda*rho + (lambda*(1-rho) - mu)* Math.exp((mu-lambda) * t)) ;
+        double d = lambda - mu - r * psi;
+        double e = Math.exp(-d * t);
+        // (1 - e^(-d t)) / d, which is t at d = 0
+        double w = Math.abs(d * t) < 1e-8 ? t * (1 - d * t / 2) : -Math.expm1(-d * t) / d;
+        return rho / (lambda * rho * w + e);
     }
 
     protected double log_oneMinusP0Hat(double t, double c1, double c2) {
-        return Math.log(rho) + Math.log(lambda-mu)- Math.log(lambda*rho + (lambda*(1-rho) - mu)* Math.exp((mu-lambda) * t)) ;
+        return Math.log(oneMinusP0Hat(t, c1, c2));
     }
 
     protected double pS(double t) {
         return psi*Math.exp((lambda - mu - psi*r) * t);
     }
 
+    /**
+     * log of the integral over the origin of g(T) = 1/q(T) above h:
+     * &#8747;_h^&#8734; dT / q(T) = 1 / (c1 (1 + c2) ((1 - c2) + (1 + c2) e^(c1 h)))
+     * (PhyloLean: integral_bdsG_Ioi).
+     */
+    protected double log_qTail(double h, double c1, double c2) {
+        // 1 / ((c1 + c1 c2) e^(c1 h/2) B(h)), with q = B^2: finite at c1 = 0
+        return -Math.log(c1 + c1c2(lambda, mu, psi, rho)) - c1 * h / 2 - Math.log(q(h, c1, c2)) / 2;
+    }
+
     protected double q(double t, double c1, double c2) {
-        return Math.exp(c1 * t) * (1 + c2) * (1 + c2) + Math.exp(-c1 * t) * (1 - c2) * (1 - c2) + 2 * (1 - c2 * c2);
+        return q(t, lambda, mu, psi, rho, c1);
     }
 
     protected double log_q(double t, double c1, double c2) {
-        return Math.log(Math.exp(c1 * t) * (1 + c2) * (1 + c2) + Math.exp(-c1 * t) * (1 - c2) * (1 - c2) + 2 * (1 - c2 * c2));
+        return Math.log(q(t, lambda, mu, psi, rho, c1));
     }
 
     /**
@@ -335,6 +446,15 @@ public class SABirthDeathModel extends TreeDistribution {
         psi = mu*s/(1-s);
     }
 
+    /**
+     * The current rates, for an operator that draws from this prior: lambda, mu, psi, rho, the removal probability
+     * and the origin, which is infinite if the model has none.
+     */
+    public double[] currentRates() {
+        updateParameters();
+        return new double[]{lambda, mu, psi, rho, r, origin};
+    }
+
     protected void updateParameters() {
 
         if (transform) {
@@ -362,6 +482,7 @@ public class SABirthDeathModel extends TreeDistribution {
 
     @Override
     public double calculateLogP() {
+        checkOperators();
     	Tree tree = combinedTree.getTree(); 
     	
         int nodeCount = tree.getNodeCount();
@@ -408,7 +529,23 @@ public class SABirthDeathModel extends TreeDistribution {
         }
         
         logP = 0;
-        if (!conditionOnRootInput.get()){
+        if (fossilAges) {
+            // the tree prior: the density over its integral over the trees with the same taxa and ages
+            int m = extantSampleCount(tree);
+            if (m == 0) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            if (conditionOnRootInput.get() && tree.getRoot().isFake()) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double logZ = logFossilAgesNormaliser(m, fossilAgesOf(tree), normaliserAge(x0, x1));
+            if (!Double.isFinite(logZ)) {
+                return Double.NEGATIVE_INFINITY;
+            }
+            double base = originIntegrated ? log_qTail(x1, c1, c2)
+                    : conditionOnRootInput.get() ? -Math.log(q(x1, c1, c2)) : -Math.log(q(x0, c1, c2));
+            logP = base - logZ;
+        } else if (!conditionOnRootInput.get()){
             logP = -Math.log(q(x0, c1, c2));
         } else {
             if (tree.getRoot().isFake()){ //when conditioning on the root we assume the process
@@ -463,7 +600,78 @@ public class SABirthDeathModel extends TreeDistribution {
             }
         }
 
+        if (!fossilAges) {
+            // the density given the taxa and their ages is normalised over the labelled trees as it stands
+            logP -= logLabellings(tree.getLeafNodeCount());
+        }
+
         return logP;
+    }
+
+    /** The age the normaliser is read at: infinite with the origin integrated out, else the root age or the origin. */
+    protected double normaliserAge(double x0, double x1) {
+        return originIntegrated ? Double.POSITIVE_INFINITY : conditionOnRootInput.get() ? x1 : x0;
+    }
+
+    /** The ages of the leaves (tips and sampled ancestors) above the present, sorted. */
+    protected double[] fossilAgesOf(Tree tree) {
+        int k = 0;
+        double[] a = new double[tree.getLeafNodeCount()];
+        for (int i = 0; i < tree.getNodeCount(); i++) {
+            double h = combinedTree.getHeightOfNode(i);
+            if (tree.getNode(i).isLeaf() && (h > 0.000000000005 || tree.getNode(i).isDirectAncestor())) {
+                a[k++] = h;
+            }
+        }
+        double[] ages = java.util.Arrays.copyOf(a, k);
+        java.util.Arrays.sort(ages);
+        return ages;
+    }
+
+    // cache of log Z given the fossil ages: it depends on the parameters, m and the ages, not on the topology
+    private double[] fossilNormaliserKey;
+    private double fossilNormaliserValue = Double.NaN;
+
+    /** log of the normaliser given m extant samples and the fossil ages (FossilAgesNormaliser). */
+    protected double logFossilAgesNormaliser(int m, double[] ages, double age) {
+        double[] key = new double[ages.length + 7];
+        key[0] = m; key[1] = lambda; key[2] = mu; key[3] = psi; key[4] = rho; key[5] = r; key[6] = age;
+        System.arraycopy(ages, 0, key, 7, ages.length);
+        if (!Double.isNaN(fossilNormaliserValue) && java.util.Arrays.equals(key, fossilNormaliserKey)) {
+            return fossilNormaliserValue;
+        }
+        fossilNormaliserValue = Double.isInfinite(age) ? FossilAgesNormaliser.logZ(m, ages, lambda, mu, psi, rho, r)
+                : conditionOnRootInput.get() ? FossilAgesNormaliser.logZRoot(m, ages, lambda, mu, psi, rho, r, age)
+                : FossilAgesNormaliser.logZOrigin(m, ages, lambda, mu, psi, rho, r, age);
+        fossilNormaliserKey = key;
+        return fossilNormaliserValue;
+    }
+
+    /** The number of leaves that are not sampled ancestors, at the present (the threshold of the tip terms). */
+    protected int extantSampleCount(Tree tree) {
+        int m = 0;
+        for (int i = 0; i < tree.getNodeCount(); i++) {
+            if (tree.getNode(i).isLeaf() && !tree.getNode(i).isDirectAncestor()
+                    && combinedTree.getHeightOfNode(i) <= 0.000000000005) {
+                m++;
+            }
+        }
+        return m;
+    }
+
+    /**
+     * log n!, the number of ways of naming n samples. The process gives a tree whose samples carry no names,
+     * and the product of the rates above, with the factor 2 for each branching, is its density with left and
+     * right not recorded. The names are assigned to the samples uniformly at random, so the density of the
+     * tree on named taxa is that product over n!: the density of a labelled tree, as the coalescent priors
+     * and the labelled Yule and birth-death priors are.
+     */
+    static double logLabellings(int n) {
+        double s = 0;
+        for (int i = 2; i <= n; i++) {
+            s += Math.log(i);
+        }
+        return s;
     }
 
     @Override

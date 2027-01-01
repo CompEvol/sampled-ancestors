@@ -76,8 +76,8 @@ Push a `v*` tag to trigger `.github/workflows/ci-publish.yml`, which sets the Ma
 version from the tag, builds, tests, GPG-signs, and publishes to Maven Central:
 
 ```bash
-git tag v2.3.0
-git push origin v2.3.0
+git tag v3.0.0
+git push origin v3.0.0
 ```
 
 Monitor the run at:
@@ -86,7 +86,7 @@ https://github.com/CompEvol/sampled-ancestors/actions/workflows/ci-publish.yml
 ### 2. GitHub release (BEAST package ZIP)
 
 First remove `-SNAPSHOT` from `<version>` in `pom.xml` so it matches the release
-(e.g. `2.3.0-SNAPSHOT` -> `2.3.0`), and snyc the `version.xml`, then build the installable BEAST package ZIP locally:
+(e.g. `3.0.0-SNAPSHOT` -> `3.0.0`), and snyc the `version.xml`, then build the installable BEAST package ZIP locally:
 
 ```bash
 mvn clean package -DskipTests
@@ -104,7 +104,7 @@ mvn versions:set -DnewVersion=<version> -DgenerateBackupPoms=false
 The ZIP is written to `target/MODEL_SELECTION.v<version>.zip`. Then manually:
 
 1. Go to https://github.com/CompEvol/sampled-ancestors/releases
-2. Choose the matching tag (e.g. `v2.3.0`), fill in the release title/notes
+2. Choose the matching tag (e.g. `v3.0.0`), fill in the release title/notes
 3. Upload `target/MODEL_SELECTION.v<version>.zip` as a release asset
 4. Publish
 

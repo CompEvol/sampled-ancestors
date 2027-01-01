@@ -21,8 +21,8 @@ public class SAExchange extends Exchange {
 
         final int nodeCount = tree.getNodeCount();
 
-        //make sure that there are at least two distinct non-root nodes which are not direct ancestors.
-        if (nodeCount == 3 && (tree.getRoot()).isFake()) {
+        // a tree of one or two taxa has no node below a child of the root, and the search below would not end
+        if (nodeCount <= 3) {
             return Double.NEGATIVE_INFINITY;
         }
 

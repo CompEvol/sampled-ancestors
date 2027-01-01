@@ -1,4 +1,4 @@
-<package name='SA' version='2.3.0'>
+<package name='SA' version='3.0.0'>
   <depends on='BEAST.base' atleast='2.8.0'/>
 
   <packageapp description="SampledAncestorTreeAnalyser"
@@ -34,6 +34,7 @@
         <provider classname="sa.evolution.operators.SampledNodeDateRandomWalker"/>
         <provider classname="sa.evolution.operators.SAScaleOperator"/>
         <provider classname="sa.evolution.operators.SAUniform"/>
+        <provider classname="sa.evolution.operators.SAHeatBathSPR"/>
         <provider classname="sa.evolution.operators.SAWilsonBalding"/>
         <provider classname="sa.evolution.operators.TreeDimensionJump"/>
         <provider classname="sa.evolution.operators.WilsonBaldingWithRateCategories"/>
@@ -43,6 +44,7 @@
         <provider classname="sa.evolution.speciation.ProbabilitySA"/>
         <provider classname="sa.evolution.speciation.RateParameterization"/>
         <provider classname="sa.evolution.speciation.SABirthDeathModel"/>
+        <provider classname="sa.evolution.speciation.SABirthDeathTaxaModel"/>
         <provider classname="sa.evolution.tree.AncestryConstraint"/>
         <provider classname="sa.evolution.tree.CladeConstraint"/>
         <provider classname="sa.evolution.tree.OffsetLogger"/>

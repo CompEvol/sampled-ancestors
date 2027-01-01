@@ -87,58 +87,13 @@ public class SAMRCAPriorInputEditor extends MRCAPriorInputEditor {
     	return new NoEditor();
     }
     
-    // add TipDatesRandomWalker (if not present) and add to list of operators
+    // the operator on the ages of the tips is added and removed by the provider, as for a script of BEAUti
     private void enableTipSampling() {
-    	// First, create/find the operator
-    	SampledNodeDateRandomWalker operator = null;
-    	SAMRCAPrior prior = (SAMRCAPrior) m_beastObject;
-    	TaxonSet taxonset = prior.taxonsetInput.get();
-    	taxonset.initAndValidate();
-    	
-    	// see if an old operator still hangs around -- happens when toggling the TipsOnly checkbox a few times
-    	for (BEASTInterface o : taxonset.getOutputs()) {
-    		if (o instanceof SampledNodeDateRandomWalker) {
-    			operator = (SampledNodeDateRandomWalker) o;
-    		}
-    	}
-    	
-    	if (operator == null) {
-    		operator = new SampledNodeDateRandomWalker();
-    		operator.initByName("tree", prior.treeInput.get(), "taxonset", taxonset, "windowSize", 1.0, "weight", 1.0);
-    	}
-   		operator.setID("tipDatesSampler." + taxonset.getID());
-   	    	
-    	doc.mcmc.get().setInputValue("operator", operator);
+    	new SAMRCAPriorProvider().setTipsOnly((SAMRCAPrior) m_beastObject, true, doc);
 	}
 
-    // remove TipDatesRandomWalker from list of operators
 	private static void disableTipSampling(BEASTInterface m_beastObject, BeautiDoc doc) {
-    	// First, find the operator
-		SampledNodeDateRandomWalker operator = null;
-    	SAMRCAPrior prior = (SAMRCAPrior) m_beastObject;
-    	TaxonSet taxonset = prior.taxonsetInput.get();
-    	
-    	// We cannot rely on the operator ID created in enableTipSampling()
-    	// since the taxoneset name may have changed.
-    	// However, if there is an TipDatesRandomWalker with taxonset as input, we want to remove it.
-    	for (BEASTInterface o : taxonset.getOutputs()) {
-    		if (o instanceof SampledNodeDateRandomWalker) {
-    			operator = (SampledNodeDateRandomWalker) o;
-    		}
-    	}
-    	
-    	if (operator == null) {
-    		// should never happen
-    		return;
-    	}
-    	
-    	// remove from list of operators
-    	Object o = doc.mcmc.get().getInput("operator");
-    	if (o instanceof Input<?>) {
-    		Input<List<Operator>> operatorInput = (Input<List<Operator>>) o;
-    		List<Operator> operators = operatorInput.get();
-    		operators.remove(operator);
-    	}
+    	new SAMRCAPriorProvider().setTipsOnly((SAMRCAPrior) m_beastObject, false, doc);
 	}
 
 }

@@ -5,11 +5,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import beast.base.core.BEASTInterface;
+import beast.base.core.Input;
 import beast.base.evolution.alignment.Taxon;
 import beast.base.evolution.alignment.TaxonSet;
 import beast.base.evolution.tree.Tree;
 import beast.base.inference.Distribution;
 import beast.base.inference.Logger;
+import beast.base.inference.Operator;
 import beast.base.inference.State;
 import beast.base.inference.StateNode;
 import beast.base.inference.distribution.OneOnX;
@@ -19,6 +22,7 @@ import beastfx.app.inputeditor.BEASTObjectPanel;
 import beastfx.app.inputeditor.BeautiDoc;
 import beastfx.app.inputeditor.TaxonSetDialog;
 import beastfx.app.util.Alert;
+import sa.evolution.operators.SampledNodeDateRandomWalker;
 import sa.math.distributions.SAMRCAPrior;
 
 public class SAMRCAPriorProvider implements PriorProvider {
@@ -129,6 +133,42 @@ public class SAMRCAPriorProvider implements PriorProvider {
 	@Override
 	public String getDescription() {
 		return "Sampled Ancestors MRCA prior";
+	}
+
+	/**
+	 * What the tips-only checkbox of the editor of this prior does, also for a script of BEAUti (the command
+	 * mrca NAME tipsonly kind='Sampled Ancestors MRCA prior'): the operator on the ages of the tips of the taxon
+	 * set is SampledNodeDateRandomWalker, which moves a sampled ancestor with the node it is on, and not
+	 * TipDatesRandomWalker, which is not valid for trees with sampled ancestors. It is the method setTipsOnly of
+	 * PriorProvider where BEAUti has one, and is not marked as overriding it, so that the package also builds
+	 * with a BEAUti that has none.
+	 */
+	public void setTipsOnly(Distribution distribution, boolean tipsOnly, BeautiDoc doc) {
+		SAMRCAPrior prior = (SAMRCAPrior) distribution;
+		TaxonSet taxonset = prior.taxonsetInput.get();
+		// an operator may be there already: the checkbox is ticked and cleared, and the set may be renamed
+		SampledNodeDateRandomWalker operator = null;
+		for (BEASTInterface o : taxonset.getOutputs()) {
+			if (o instanceof SampledNodeDateRandomWalker) {
+				operator = (SampledNodeDateRandomWalker) o;
+			}
+		}
+		if (tipsOnly) {
+			taxonset.initAndValidate();
+			if (operator == null) {
+				operator = new SampledNodeDateRandomWalker();
+				operator.initByName("tree", prior.treeInput.get(), "taxonset", taxonset, "windowSize", 1.0, "weight", 1.0);
+			}
+			operator.setID("tipDatesSampler." + taxonset.getID());
+			doc.mcmc.get().setInputValue("operator", operator);
+		} else if (operator != null) {
+			Object o = doc.mcmc.get().getInput("operator");
+			if (o instanceof Input<?>) {
+				@SuppressWarnings("unchecked")
+				List<Operator> operators = ((Input<List<Operator>>) o).get();
+				operators.remove(operator);
+			}
+		}
 	}
 
 
