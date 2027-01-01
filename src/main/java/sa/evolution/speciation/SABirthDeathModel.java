@@ -220,39 +220,11 @@ public class SABirthDeathModel extends TreeDistribution {
     			}
     		}
     	}
-        if (removalProbability.get() != null && removalProbability.get().get() < 1.0 || isSAAnalysis) {
-        	// this is a sampled ancestor analysis
-        	// check that there are no invalid operators in this analysis
-        	List<Operator> operators = getOperators(this);
-        	if (operators != null) {
-        		for (Operator op : operators) {
-        			boolean isOK = true;
-        			if (op.getClass().isAssignableFrom(TipDatesRandomWalker.class) || 
-                            (op.getClass().isAssignableFrom(SubtreeSlide.class) && ((SubtreeSlide)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(WilsonBalding.class) && ((WilsonBalding)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(Uniform.class) && ((Uniform)op).treeInput.get() == treeInput.get()) ||
-                            (op.getClass().isAssignableFrom(Exchange.class) && ((Exchange)op).treeInput.get() == treeInput.get())) {
-
-                                isOK = false;
-
-        			} else if (op.getClass().isAssignableFrom(ScaleOperator.class)) {
-        				// scale operators on Trees sho/home/rbou019/workspace/sampled-ancestors/dist/SA.v2.1.0.zipuld be replaced with SAScaleOperator
-        				for (StateNode o : op.listStateNodes()) {
-        					if (o == treeInput.get()) {
-        						isOK = false;
-        					}
-        				}
-        			}        		 	
-        			if (!isOK) {
-        				Log.err.println("ERROR: " + op.getClass().getSimpleName() + 
-        						" is not a valid operator for a sampled ancestor analysis.\n" + 
-        						"Either remove the operator (id=" + op.getID() + ") or fix the " +
-        					    "removal probability to 1.0 so this is not a sampled ancestor " +
-        					    "analysis any more. The current analysis is not valid.");
-        			}
-        		}
-        	}
-        }
+        // with a removal probability below one, or one that is sampled, the tree may have sampled ancestors
+        sampledAncestors = removalProbability.get() != null && removalProbability.get().get() < 1.0 || isSAAnalysis;
+        // the operators are found here when the analysis is already built (BEAUti), and otherwise when the
+        // density is first computed
+        checkOperators();
 
         if (taxonInput.get() != null) {
     	    if (SATaxonInput == null) {
@@ -271,6 +243,56 @@ public class SABirthDeathModel extends TreeDistribution {
     	            taxonAge = node.getHeight();
                 }
             }
+        }
+    }
+
+    private boolean sampledAncestors, operatorsChecked;
+
+    /**
+     * Refuses an analysis of trees with sampled ancestors that has an operator which is wrong for them: one that
+     * moves the age of a tip alone, which makes a sampled ancestor a tip with nothing that makes a tip a sampled
+     * ancestor, or an operator of trees without sampled ancestors on this tree. The chain of such an analysis
+     * does not have the posterior as its stationary law.
+     */
+    private void checkOperators() {
+        if (!sampledAncestors || operatorsChecked) {
+            return;
+        }
+        List<Operator> operators = getOperators(this);
+        if (operators == null) {
+            return;
+        }
+        operatorsChecked = true;
+        StringBuilder wrong = new StringBuilder();
+        for (Operator op : operators) {
+            boolean isOK = true;
+            if (op.getClass().isAssignableFrom(TipDatesRandomWalker.class) ||
+                    (op.getClass().isAssignableFrom(SubtreeSlide.class) && ((SubtreeSlide)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(WilsonBalding.class) && ((WilsonBalding)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(Uniform.class) && ((Uniform)op).treeInput.get() == treeInput.get()) ||
+                    (op.getClass().isAssignableFrom(Exchange.class) && ((Exchange)op).treeInput.get() == treeInput.get())) {
+                isOK = false;
+            } else if (op.getClass().isAssignableFrom(ScaleOperator.class)
+                    || op.getClass().getName().equals("beast.base.spec.evolution.operator.ScaleTreeOperator")) {
+                // an operator that scales this tree is to be SAScaleOperator
+                for (StateNode o : op.listStateNodes()) {
+                    if (o == treeInput.get()) {
+                        isOK = false;
+                    }
+                }
+            }
+            if (!isOK) {
+                wrong.append("\n  ").append(op.getClass().getSimpleName()).append(" (id=").append(op.getID()).append(")");
+            }
+        }
+        if (wrong.length() > 0) {
+            throw new IllegalArgumentException("The analysis has operators that are not valid for trees with sampled ancestors:"
+                    + wrong + "\nWith such an operator the chain does not sample the posterior. For the ages of tips, use "
+                    + "sa.evolution.operators.SampledNodeDateRandomWalker in place of TipDatesRandomWalker: in BEAUti, add the "
+                    + "prior on the tips as a 'Sampled Ancestors MRCA prior' and not as an 'MRCA prior' (in a script, "
+                    + "mrca NAME tipsonly kind='Sampled Ancestors MRCA prior'). For the tree, use the operators of the "
+                    + "package (SAScaleOperator, SAExchange, SAUniform, SAWilsonBalding, SAHeatBathSPR). If the tree has "
+                    + "no sampled ancestors, fix the removal probability to 1.");
         }
     }
 
@@ -460,6 +482,7 @@ public class SABirthDeathModel extends TreeDistribution {
 
     @Override
     public double calculateLogP() {
+        checkOperators();
     	Tree tree = combinedTree.getTree(); 
     	
         int nodeCount = tree.getNodeCount();
